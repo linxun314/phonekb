@@ -62,6 +62,8 @@ public final class GamepadView extends View {
     /** Gamepad page layout: floating keys (default) or the full-body controller skin. */
     public static final int LAYOUT_FLOAT = 0;
     public static final int LAYOUT_SKIN = 1;
+    /** v0.44.0 Xbox 机身：横屏专用（竖屏自动退回「皮肤」排布）。 */
+    public static final int LAYOUT_XBOX = 2;
     private static final long EDIT_PRESS_MS = 3000;
 
     /** Gamepad page touch-pad placement: off / one visible panel in the middle / the whole empty area. */
@@ -265,6 +267,14 @@ public final class GamepadView extends View {
     private int layoutMode;
     /** v0.43.0：十字功能键开关（默认开）。 */
     private boolean crossOn = true;
+    /** v0.44.0：当前是否走 Xbox 机身布局（仅横屏）。 */
+    private boolean xboxActive;
+    private final Path bodyPath = new Path();
+    private final Path crossPath = new Path();
+    private final Path arrowPath = new Path();
+    private final RectF bodyRR = new RectF();
+    private float crossCx, crossCy, crossArm, crossThick;
+    private float xboxBtnCx, xboxBtnCy, xboxBtnR;
     /** v0.43.0：手柄页全屏（沉浸式，点空白 / 点角标退出）。 */
     private boolean fullscreen;
     private final RectF exitChipRect = new RectF();
@@ -328,7 +338,7 @@ public final class GamepadView extends View {
         crossOn = prefs.getBoolean("gp_cross", true);
         stickAxisMode = prefs.getInt("gp_rstick_axis", 0) == 1 ? 1 : 0;
         if (hid != null) hid.setStickAxisRz(stickAxisMode == 1);
-        layoutMode = prefs.getInt("gp_layout", LAYOUT_FLOAT) == LAYOUT_SKIN ? LAYOUT_SKIN : LAYOUT_FLOAT;
+        layoutMode = clampLayout(prefs.getInt("gp_layout", LAYOUT_FLOAT));
         vibrator = (android.os.Vibrator) c.getSystemService(Context.VIBRATOR_SERVICE);
         labelPaint = Ui.text(c, 20, Ui.TEXT);
         smallPaint = Ui.text(c, 12, Ui.TEXT);
@@ -462,13 +472,22 @@ public final class GamepadView extends View {
         invalidate();
     }
 
+    private static int clampLayout(int mode) {
+        return mode == LAYOUT_SKIN ? LAYOUT_SKIN : (mode == LAYOUT_XBOX ? LAYOUT_XBOX : LAYOUT_FLOAT);
+    }
+
+    /** 竖屏下「Xbox」没有意义，自动按「皮肤」渲染。 */
+    private boolean skinLike() {
+        return layoutMode == LAYOUT_SKIN || (layoutMode == LAYOUT_XBOX && !landscapeLayout);
+    }
+
     public int getLayoutMode() {
         return layoutMode;
     }
 
     /** Switches between the floating keys and the full-body controller skin (remembered). */
     public void setLayoutMode(int mode) {
-        int next = mode == LAYOUT_SKIN ? LAYOUT_SKIN : LAYOUT_FLOAT;
+        int next = clampLayout(mode);
         if (next == layoutMode) return;
         resetInput();
         layoutMode = next;
@@ -780,10 +799,13 @@ public final class GamepadView extends View {
         select.rect.set(menuCx - dp(4) - mw, menuTop, menuCx - dp(4), menuTop + mh);
         start.rect.set(menuCx + dp(4), menuTop, menuCx + dp(4) + mw, menuTop + mh);
 
-        if (layoutMode == LAYOUT_SKIN) {
+        xboxActive = layoutMode == LAYOUT_XBOX && landscapeLayout;
+        if (xboxActive) {
+            layoutXbox(w, h, unit);
+        } else if (skinLike()) {
             layoutSkin(w, h, unit);
         }
-        applyStoredOffsets();
+        if (!xboxActive) applyStoredOffsets();
 
         // --- touch pad: one visible panel in the middle of the page, or the whole empty area
         float tpLeft;
@@ -818,7 +840,7 @@ public final class GamepadView extends View {
             touchRect.set(tpLeft, tpTop, tpRight, tpBottom);
         }
 
-        if (layoutMode == LAYOUT_SKIN) {
+        if (skinLike()) {
             // The skin draws its own body; a middle touch panel would sit on top of the artwork.
             touchRect.setEmpty();
         }
@@ -1186,7 +1208,7 @@ public final class GamepadView extends View {
     public void setBigKeys(boolean on) {
         bigKeys = on;
         prefs.edit().putBoolean("gp_big", on).apply();
-        if (on && layoutMode != LAYOUT_SKIN) {
+        if (on && !skinLike()) {
             // Only the full-body skin implements big-key mode (clusters fill the page, shoulders and
             // menu keys hidden). Silently doing nothing in the floating layout read as "keys broke".
             setLayoutMode(LAYOUT_SKIN);
@@ -1857,7 +1879,11 @@ public final class GamepadView extends View {
     protected void onDraw(Canvas canvas) {
         layout();
         boolean connected = hid != null && hid.isConnected();
-        if (layoutMode == LAYOUT_SKIN) drawSkinBody(canvas, connected);
+        if (xboxActive) {
+            drawXbox(canvas, connected);
+            return;
+        }
+        if (skinLike()) drawSkinBody(canvas, connected);
         drawTouchLayer(canvas, connected);
         if (fullscreen) {
             drawExitChip(canvas);
@@ -2192,7 +2218,7 @@ public final class GamepadView extends View {
         smallPaint.setTextSize(dp(swTextSize()));
         smallPaint.setColor(discHat == HAT_NEUTRAL || !connected ? Ui.TEXT_DIM : Ui.ACCENT);
         String hint = discHat == HAT_NEUTRAL ? "按住滑动换方向" : "当前：" + DIR_NAMES[discHat];
-        if (layoutMode == LAYOUT_SKIN) {
+        if (skinLike()) {
             // The skin paints its own ring; no hint needed.
         } else if (landscapeLayout) {
             // Landscape is short: put the hint under the pad. Above it sits L1, to the right the
@@ -2430,6 +2456,267 @@ public final class GamepadView extends View {
         return 0xFF000000 | (r << 16) | (g << 8) | b;
     }
 
+
+    // ------------------------------------------------------------------ Xbox 机身 (v0.44.0)
+
+    /**
+     * Xbox-机身布局（横屏专用）：真手柄的人体工学方位 —— 左摇杆偏上、十字键在它里下，
+     * ABXY 偏上、右摇杆在它里下，LT/RT 在机身上边缘外侧，LB/RB 贴肩部，中间 Xbox/View/Menu。
+     * 所有键仍是原来那些 Btn（映射/缩放/记配置都不变），只是位置换了一套。
+     */
+    private void layoutXbox(float w, float h, float unit) {
+        // Xbox 机身的比例来自 effect mock（872x392dp 版）：所有元素按机身宽/高的百分比摆，
+        // 这样不同屏宽换出来的机身都长得一样，不会出现「摇杆比机身还大」。
+        float chipBottom = fsChipRect.isEmpty() ? dp(56f) : fsChipRect.bottom;
+        float y0 = chipBottom + dp(30f);          // LT / RT 放在机身上边缘之上（下面留一行）
+        float y1 = h - dp(6);
+        if (y1 - y0 < dp(150f)) y0 = Math.max(dp(70f), y1 - dp(150f));
+        float x0 = dp(14f);
+        float x1 = w - dp(14f);
+        bodyRect.set(x0, y0, x1, y1);
+
+        final float W = x1 - x0;
+        final float H = y1 - y0;
+        final float cx = x0 + W * 0.5f;
+
+        // ---- shoulder pills: LT / RT above the body edge, L1 / R1 (=LB/RB) on the shoulder
+        float sw = Math.min(W * 0.175f, dp(150f));
+        float sh = Math.min(H * 0.135f, dp(30f));
+        float outY = y0 - sh - dp(4);              // trigger row, above the shell
+        l2.rect.set(x0 + W * 0.075f, outY, x0 + W * 0.075f + sw, outY + sh);
+        r2.rect.set(x1 - W * 0.075f - sw, outY, x1 - W * 0.075f, outY + sh);
+        l1.rect.set(x0 + W * 0.055f, y0 + H * 0.030f, x0 + W * 0.055f + sw * 0.88f, y0 + H * 0.030f + sh * 0.94f);
+        r1.rect.set(x1 - W * 0.055f - sw * 0.88f, y0 + H * 0.030f, x1 - W * 0.055f, y0 + H * 0.030f + sh * 0.94f);
+
+        // ---- sticks: left high-left, right low-right (Xbox asymmetric)
+        float srL = Math.min(H * 0.185f, W * 0.075f);
+        float slx = x0 + W * 0.175f;
+        float sly = y0 + H * 0.50f;
+        stickLRect.set(slx - srL, sly - srL, slx + srL, sly + srL);
+        float srR = srL * 0.74f;
+        float srx = x0 + W * 0.665f;
+        float sry = y0 + H * 0.755f;
+        stickRRect.set(srx - srR, sry - srR, srx + srR, sry + srR);
+
+        // ---- connected cross d-pad under the left stick
+        float thick = Math.min(H * 0.150f, W * 0.055f);
+        float carm = thick * 0.90f;
+        float ccx = x0 + W * 0.320f;
+        float ccy = y0 + H * 0.755f;
+        cUp.rect.set(ccx - thick / 2f, ccy - carm - thick / 2f, ccx + thick / 2f, ccy - carm + thick / 2f);
+        cDown.rect.set(ccx - thick / 2f, ccy + carm - thick / 2f, ccx + thick / 2f, ccy + carm + thick / 2f);
+        cLeft.rect.set(ccx - carm - thick / 2f, ccy - thick / 2f, ccx - carm + thick / 2f, ccy + thick / 2f);
+        cRight.rect.set(ccx + carm - thick / 2f, ccy - thick / 2f, ccx + carm + thick / 2f, ccy + thick / 2f);
+        crossCx = ccx;
+        crossCy = ccy;
+        crossArm = carm;
+        crossThick = thick;
+
+        // the legacy 移动盘 d-pad is not used in this layout
+        up.rect.setEmpty();
+        down.rect.setEmpty();
+        left.rect.setEmpty();
+        right.rect.setEmpty();
+        discRect.setEmpty();
+
+        // ---- ABXY diamond, upper right (Xbox colours kept)
+        float fr = Math.min(H * 0.105f, W * 0.045f);
+        float off = fr * 1.42f;
+        faceCx = x0 + W * 0.800f;
+        faceCy = y0 + H * 0.520f;
+        faceRingR = off + fr;
+        y.rect.set(faceCx - fr, faceCy - off - fr, faceCx + fr, faceCy - off + fr);
+        x.rect.set(faceCx - off - fr, faceCy - fr, faceCx - off + fr, faceCy + fr);
+        b.rect.set(faceCx + off - fr, faceCy - fr, faceCx + off + fr, faceCy + fr);
+        a.rect.set(faceCx - fr, faceCy + off - fr, faceCx + fr, faceCy + off + fr);
+        x.radius = fr;
+        y.radius = fr;
+        a.radius = fr;
+        b.radius = fr;
+
+        // ---- centre: Xbox logo button + View / Menu
+        xboxBtnCx = cx;
+        xboxBtnCy = y0 + H * 0.215f;
+        xboxBtnR = Math.min(H * 0.085f, W * 0.035f);
+        float mw = Math.min(W * 0.085f, dp(62f));
+        float mh = Math.min(H * 0.115f, dp(26f));
+        float mTop = y0 + H * 0.455f;
+        select.rect.set(cx - mw - dp(7), mTop, cx - dp(7), mTop + mh);
+        start.rect.set(cx + dp(7), mTop, cx + dp(7) + mw, mTop + mh);
+
+        // no floating touch pad panel in this layout
+        touchRect.setEmpty();
+        tpPanelRect.setEmpty();
+        android.util.Log.i("PhoneKB-GP", "xbox layout body=" + bodyRect + " h=" + H + " l1=" + l1.rect
+                + " stickL=" + stickLRect + " face=" + x.rect + " off=" + off);
+    }
+
+    /** Shorthand for a round-rect sub-path (Xbox body is a union of four rounded rects). */
+    private void addBodyPath(Path path, float x0, float y0, float x1, float y1, float grow) {
+        float g = grow;
+        // top shoulders
+        addRR(path, x0 + dp(34) - g, y0 - g, x1 - dp(34) + g, y0 + dp(92) + g, dp(44) + g);
+        // main mass
+        addRR(path, x0 + dp(10) - g, y0 + dp(62) - g, x1 - dp(10) + g, y1 - dp(8) + g, dp(34) + g);
+        // grips
+        addRR(path, x0 - g, y1 - dp(132) - g, x0 + dp(196) + g, y1 + g, dp(60) + g);
+        addRR(path, x1 - dp(196) - g, y1 - dp(132) - g, x1 + g, y1 + g, dp(60) + g);
+    }
+
+    private void addRR(Path path, float l, float t, float r, float b, float rad) {
+        bodyRR.set(l, t, r, b);
+        path.addRoundRect(bodyRR, rad, rad, Path.Direction.CW);
+    }
+
+    /** Draws the whole page in Xbox-机身 mode. */
+    private void drawXbox(Canvas canvas, boolean connected) {
+        // body: edge pass then fill pass
+        if (!editing) {
+            drawTouchChip(canvas, connected);
+            drawSettingsChip(canvas, connected);
+            drawFullscreenChip(canvas, connected);
+            drawTouchpadChip(canvas, connected);
+        }
+        bodyPath.reset();
+        addBodyPath(bodyPath, bodyRect.left, bodyRect.top, bodyRect.right, bodyRect.bottom, dp(1.6f));
+        fillPaint.setColor(Ui.SURFACE_2);
+        fillPaint.setAlpha(120);
+        canvas.drawPath(bodyPath, fillPaint);
+        fillPaint.setAlpha(255);
+        bodyPath.reset();
+        addBodyPath(bodyPath, bodyRect.left, bodyRect.top, bodyRect.right, bodyRect.bottom, 0f);
+        fillPaint.setColor(0xFF1B1F27);
+        canvas.drawPath(bodyPath, fillPaint);
+        // grip ribs
+        if (!fastMode) {
+            fillPaint.setColor(0xFF1F242C);
+            float bw = (bodyRect.width()) * 0.10f;
+            for (int k = 0; k < 4; k++) {
+                float gy = bodyRect.bottom - dp(96) + k * dp(22);
+                bodyRR.set(bodyRect.left + dp(30), gy, bodyRect.left + dp(30) + bw + dp(90), gy + dp(8));
+                canvas.drawRoundRect(bodyRR, dp(4), dp(4), fillPaint);
+                bodyRR.set(bodyRect.right - dp(30) - bw - dp(90), gy, bodyRect.right - dp(30), gy + dp(8));
+                canvas.drawRoundRect(bodyRR, dp(4), dp(4), fillPaint);
+            }
+        }
+        // shoulder pills: LT / RT (triggers) then LB / RB
+        drawPill(canvas, l2, connected);
+        drawPill(canvas, r2, connected);
+        drawPill(canvas, l1, connected);
+        drawPill(canvas, r1, connected);
+        // sticks
+        drawStickSocket(canvas, stickLRect, "L");
+        drawStickSocket(canvas, stickRRect, "R");
+        // connected cross d-pad
+        if (crossOn) drawCrossPlate(canvas, connected);
+        // ABXY
+        drawFace(canvas, x, connected);
+        drawFace(canvas, y, connected);
+        drawFace(canvas, a, connected);
+        drawFace(canvas, b, connected);
+        // centre: Xbox button + View / Menu
+        int xb = connected ? 0xFF4C8DFF : 0xFF39414F;
+        fillPaint.setColor(0xFF14171D);
+        canvas.drawCircle(xboxBtnCx, xboxBtnCy, xboxBtnR, fillPaint);
+        edgePaint.setStyle(Paint.Style.STROKE);
+        edgePaint.setStrokeWidth(dp(1.3f));
+        edgePaint.setColor(0xFF48505F);
+        canvas.drawCircle(xboxBtnCx, xboxBtnCy, xboxBtnR, edgePaint);
+        edgePaint.setStyle(Paint.Style.FILL);
+        fillPaint.setColor(xb);
+        canvas.drawCircle(xboxBtnCx, xboxBtnCy, xboxBtnR * 0.72f, fillPaint);
+        drawPill(canvas, select, connected);
+        drawPill(canvas, start, connected);
+        if (fullscreen) drawExitChip(canvas);
+        if (editing) drawEditOverlay(canvas);
+    }
+
+    /** The cross d-pad is one connected plate; each arm is still its own button. */
+    private void drawCrossPlate(Canvas canvas, boolean connected) {
+        float thick = crossThick;
+        float cx = crossCx;
+        float cy = crossCy;
+        float h = thick / 2f;
+        float a = crossArm + h;
+
+        // 12-point plus outline (clockwise from the top-left of the upper arm)
+        crossPath.reset();
+        crossPath.moveTo(cx - h, cy - a);
+        crossPath.lineTo(cx + h, cy - a);
+        crossPath.lineTo(cx + h, cy - h);
+        crossPath.lineTo(cx + a, cy - h);
+        crossPath.lineTo(cx + a, cy + h);
+        crossPath.lineTo(cx + h, cy + h);
+        crossPath.lineTo(cx + h, cy + a);
+        crossPath.lineTo(cx - h, cy + a);
+        crossPath.lineTo(cx - h, cy + h);
+        crossPath.lineTo(cx - a, cy + h);
+        crossPath.lineTo(cx - a, cy - h);
+        crossPath.lineTo(cx - h, cy - h);
+        crossPath.close();
+
+        fillPaint.setColor(connected ? 0xFF272C35 : 0xFF232830);
+        canvas.drawPath(crossPath, fillPaint);
+
+        // highlight the pressed arm (a filled arm rect, clipped visually by the arm itself)
+        for (Btn btn : new Btn[]{cUp, cDown, cLeft, cRight}) {
+            if (!btn.pressed) continue;
+            fillPaint.setColor(blend(0xFF272C35, Ui.ACCENT, 0.55f));
+            canvas.drawRect(btn.rect.left, btn.rect.top, btn.rect.right, btn.rect.bottom, fillPaint);
+        }
+
+        // faint seams that hint at the four independent arms
+        if (edgePaint != null) {
+            edgePaint.setStyle(Paint.Style.STROKE);
+            edgePaint.setStrokeWidth(dp(0.9f));
+            edgePaint.setColor(0x2AFFFFFF);
+            canvas.drawLine(cx - h, cy - h, cx + h, cy - h, edgePaint);
+            canvas.drawLine(cx - h, cy + h, cx + h, cy + h, edgePaint);
+            canvas.drawLine(cx - h, cy - h, cx - h, cy + h, edgePaint);
+            canvas.drawLine(cx + h, cy - h, cx + h, cy + h, edgePaint);
+            // outline of the whole plate
+            edgePaint.setStrokeWidth(dp(1.0f));
+            edgePaint.setColor(0xFF3C434F);
+            canvas.drawPath(crossPath, edgePaint);
+            edgePaint.setStyle(Paint.Style.FILL);
+        }
+
+        // centre pivot
+        fillPaint.setColor(0xFF151920);
+        canvas.drawCircle(cx, cy, thick * 0.17f, fillPaint);
+
+        // chevrons on each arm
+        float ch = thick * 0.27f;
+        drawChevron(canvas, cx, cy - crossArm * 0.55f, ch, -1f);
+        drawChevron(canvas, cx, cy + crossArm * 0.55f, ch, 1f);
+        drawChevronSide(canvas, cx - crossArm * 0.55f, cy, ch, -1f);
+        drawChevronSide(canvas, cx + crossArm * 0.55f, cy, ch, 1f);
+    }
+
+    private void drawChevron(Canvas canvas, float cx, float cy, float half, float dir) {
+        arrowPath.reset();
+        arrowPath.moveTo(cx - half, cy - dir * half * 0.45f);
+        arrowPath.lineTo(cx, cy + dir * half * 0.55f);
+        arrowPath.lineTo(cx + half, cy - dir * half * 0.45f);
+        edgePaint.setStyle(Paint.Style.STROKE);
+        edgePaint.setStrokeWidth(dp(1.7f));
+        edgePaint.setColor(0xFFE2E7F0);
+        canvas.drawPath(arrowPath, edgePaint);
+        edgePaint.setStyle(Paint.Style.FILL);
+    }
+
+    private void drawChevronSide(Canvas canvas, float cx, float cy, float half, float dir) {
+        arrowPath.reset();
+        arrowPath.moveTo(cx - dir * half * 0.45f, cy - half);
+        arrowPath.lineTo(cx + dir * half * 0.55f, cy);
+        arrowPath.lineTo(cx - dir * half * 0.45f, cy + half);
+        edgePaint.setStyle(Paint.Style.STROKE);
+        edgePaint.setStrokeWidth(dp(1.7f));
+        edgePaint.setColor(0xFFE2E7F0);
+        canvas.drawPath(arrowPath, edgePaint);
+        edgePaint.setStyle(Paint.Style.FILL);
+    }
+
     private Btn hit(float x, float y) {
         // Slightly enlarged hit zones: a fast tap often lands a few dp off the drawn key, and
         // making the user aim exactly costs more perceived responsiveness than the rare mis-hit.
@@ -2566,7 +2853,7 @@ public final class GamepadView extends View {
                 }
                 return true;
             }
-            if (layoutMode == LAYOUT_SKIN) {
+            if (skinLike()) {
                 if (stickLPointer == -1 && (stickLZone.contains(x, y) || stickLRect.contains(x, y))) {
                     stickLPointer = e.getPointerId(index);
                     updateStick(true, x, y);
@@ -3487,11 +3774,11 @@ public final class GamepadView extends View {
             setPadType(typeHolder[0]);
         });
         final int[] layoutHolder = {layoutMode};
-        LinearLayout layoutRow = segment(ctx, new String[]{"浮键", "皮肤"}, layoutMode == LAYOUT_SKIN ? 1 : 0, which -> {
-            layoutHolder[0] = which == 0 ? LAYOUT_FLOAT : LAYOUT_SKIN;
+        LinearLayout layoutRow = segment(ctx, new String[]{"浮键", "皮肤", "Xbox"}, layoutMode, which -> {
+            layoutHolder[0] = clampLayout(which);
             setLayoutMode(layoutHolder[0]);
         });
-        addOption(box, ctx, "布局", layoutRow, land, land ? 10 : 16);
+        addOption(box, ctx, "布局（Xbox 机身只在横屏生效）", layoutRow, land, land ? 10 : 16);
 
         TextView editEntry = new TextView(ctx);
         editEntry.setText("编辑布局 · 拖动按键改位置");

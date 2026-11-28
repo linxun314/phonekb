@@ -3,8 +3,8 @@ param(
     [string]$Module = "app",
     [string]$PackageName = "com.phonekb",
     [string]$OutName = "PhoneKB",
-    [string]$VersionName = "0.43.0",
-    [int]$VersionCode = 84,
+    [string]$VersionName = "0.44.0",
+    [int]$VersionCode = 85,
     [int]$MinSdk = 28,
     [int]$TargetSdk = 36
 )
