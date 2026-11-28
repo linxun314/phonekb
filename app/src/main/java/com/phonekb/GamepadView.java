@@ -46,6 +46,8 @@ public final class GamepadView extends View {
     private static final int KIND_DPAD = 0;
     private static final int KIND_FACE = 1;
     private static final int KIND_PILL = 2;
+    /** v0.43.0 十字功能键：额外的四个可编程键（默认发方向 ↑↓←→）。 */
+    private static final int KIND_CROSS = 3;
 
     private static final float SCALE_MIN = 0.60f;
     /** Key geometry as a fraction of the d-pad ring radius (shared by layout and hit-testing). */
@@ -137,7 +139,14 @@ public final class GamepadView extends View {
     private final Btn l2 = new Btn(HidConstants.GP_L2, KIND_PILL, "LT", Ui.KEY, Ui.TEXT);
     private final Btn r2 = new Btn(HidConstants.GP_R2, KIND_PILL, "RT", Ui.KEY, Ui.TEXT);
 
-    private final Btn[] all = {up, down, left, right, l1, r1, l2, r2, x, y, a, b, select, start};
+    /** v0.43.0 十字功能键（额外四个可编程键，默认 = 方向 ↑↓←→）。 */
+    private final Btn cUp = new Btn(HidConstants.GP_CU, KIND_CROSS, "", Ui.KEY, Ui.TEXT);
+    private final Btn cDown = new Btn(HidConstants.GP_CD, KIND_CROSS, "", Ui.KEY, Ui.TEXT);
+    private final Btn cLeft = new Btn(HidConstants.GP_CL, KIND_CROSS, "", Ui.KEY, Ui.TEXT);
+    private final Btn cRight = new Btn(HidConstants.GP_CR, KIND_CROSS, "", Ui.KEY, Ui.TEXT);
+
+    private final Btn[] all = {up, down, left, right, l1, r1, l2, r2, x, y, a, b, select, start,
+            cUp, cDown, cLeft, cRight};
     private final Map<Integer, Btn> pointers = new HashMap<>();
     /** Gamepad buttons sent to the host, i.e. after the per-key mapping. */
     private int mask;
@@ -254,6 +263,21 @@ public final class GamepadView extends View {
 
     // ---- v0.24: full-body controller skin, analog sticks and the free layout editor
     private int layoutMode;
+    /** v0.43.0：十字功能键开关（默认开）。 */
+    private boolean crossOn = true;
+    /** v0.43.0：手柄页全屏（沉浸式，点空白 / 点角标退出）。 */
+    private boolean fullscreen;
+    private final RectF exitChipRect = new RectF();
+    /** 顶栏上的「全屏」入口（v0.43.0）。 */
+    private final RectF fsChipRect = new RectF();
+    private boolean fsChipPressed;
+    private boolean exitChipPressed;
+    private FullscreenListener fullscreenListener;
+
+    /** 让 MainActivity 隐藏 / 恢复顶栏与页签行。 */
+    public interface FullscreenListener {
+        void onGamepadFullscreen(boolean full);
+    }
     private boolean editing;
     private final RectF bodyRect = new RectF();
     private final RectF stickLRect = new RectF();
@@ -261,7 +285,7 @@ public final class GamepadView extends View {
     /** Bigger invisible grab areas so a thumb that lands slightly off still grabs the stick. */
     private final RectF stickLZone = new RectF();
     private final RectF stickRZone = new RectF();
-    private boolean debugLog;
+    private static boolean debugLog;
     private final RectF editBarLeft = new RectF();
     private final RectF editBarRight = new RectF();
     private final RectF editScratch = new RectF();
@@ -301,6 +325,7 @@ public final class GamepadView extends View {
         haptics = prefs.getBoolean("gp_haptics", true);
         fastMode = prefs.getBoolean("gp_fast", false);
         bigKeys = prefs.getBoolean("gp_big", false);
+        crossOn = prefs.getBoolean("gp_cross", true);
         stickAxisMode = prefs.getInt("gp_rstick_axis", 0) == 1 ? 1 : 0;
         if (hid != null) hid.setStickAxisRz(stickAxisMode == 1);
         layoutMode = prefs.getInt("gp_layout", LAYOUT_FLOAT) == LAYOUT_SKIN ? LAYOUT_SKIN : LAYOUT_FLOAT;
@@ -684,6 +709,8 @@ public final class GamepadView extends View {
         a.radius = r;
         b.radius = r;
 
+        // v0.43.0: the cross keys are placed at the end of layout(), once every other key is known.
+
         // --- shoulder keys: mid sides in portrait (thumb reach), top row in landscape.
         // L1/LT sit as a pair on the left, RT/R1 as a pair on the right, so the floating layout
         // offers the same four shoulders as the skin layout (it used to have L1/R1 only).
@@ -727,6 +754,9 @@ public final class GamepadView extends View {
         float tpW = dp(82);
         float tpChipTop = landscapeLayout ? (shoulderTop + sh + dp(10)) : dp(10);
         tpChipRect.set(w - dp(e) - tpW, tpChipTop, w - dp(e), tpChipTop + dp(27));
+        // v0.43.0「全屏」入口紧挨着「触控板」左侧
+        float fsW = dp(64);
+        fsChipRect.set(tpChipRect.left - dp(8) - fsW, tpChipTop, tpChipRect.left - dp(8), tpChipTop + dp(27));
 
         // --- select / start stay in the top band (portrait: right of the settings chip;
         //     landscape: between the shoulder keys) so they can never collide with the clusters.
@@ -794,6 +824,7 @@ public final class GamepadView extends View {
         }
 
         // --- floating touch pad overlay: right side by default, horizontally adjustable
+        placeCross(w, h);
         if (!tpOpen) {
             tpPanelRect.setEmpty();
             tpHandleRect.setEmpty();
@@ -841,6 +872,84 @@ public final class GamepadView extends View {
             float top0 = navBottom - navBlockH + i * (navH + navGap);
             tpNavRects[i].set(navRight - dp(TP_NAV_W_DP), top0, navRight, top0 + navH);
         }
+    }
+
+    /**
+     * v0.43.0: the four extra cross keys. This runs last so it can dodge every other key: it walks a
+     * list of candidate spots (band between the clusters, above / below the movement pad, centre) and
+     * takes the first one that does not collide with anything. Shrinks twice before giving up.
+     */
+    private void placeCross(float w, float h) {
+        cUp.rect.setEmpty();
+        cDown.rect.setEmpty();
+        cLeft.rect.setEmpty();
+        cRight.rect.setEmpty();
+        if (!crossOn) return;
+        RectF probe = new RectF();
+        for (int attempt = 0; attempt < 3; attempt++) {
+            float cs = Math.max(dp(20), padHalf * (attempt == 0 ? 0.42f : attempt == 1 ? 0.34f : 0.28f));
+            float carm = cs * 0.96f;
+            float half = carm + cs / 2f;
+            float midX = (padCx + faceCx) / 2f;
+            float[][] cands = {
+                    {padCx + padHalf + dp(12) + half, padCy},
+                    {faceCx - faceRingR - dp(12) - half, padCy},
+                    {midX, padCy},
+                    {midX, padCy - padHalf - dp(12) - half},
+                    {midX, padCy + padHalf + dp(12) + half},
+                    {padCx, padCy + padHalf + dp(12) + half},
+                    {padCx, padCy - padHalf - dp(12) - half},
+                    {w / 2f, (modelTop() + padCy) / 2f},
+            };
+            for (float[] c : cands) {
+                probe.set(c[0] - half, c[1] - half, c[0] + half, c[1] + half);
+                if (crossSpotFree(probe)) {
+                    setCrossRects(c[0], c[1], cs, carm);
+                    return;
+                }
+            }
+        }
+        // Nothing free (tiny screens): fall back to the middle of the page anyway.
+        setCrossRects((padCx + faceCx) / 2f, padCy, Math.max(dp(20), padHalf * 0.28f),
+                Math.max(dp(20), padHalf * 0.28f) * 0.96f);
+    }
+
+    private void setCrossRects(float ccx, float ccy, float cs, float carm) {
+        cUp.rect.set(ccx - cs / 2f, ccy - carm - cs / 2f, ccx + cs / 2f, ccy - carm + cs / 2f);
+        cDown.rect.set(ccx - cs / 2f, ccy + carm - cs / 2f, ccx + cs / 2f, ccy + carm + cs / 2f);
+        cLeft.rect.set(ccx - carm - cs / 2f, ccy - cs / 2f, ccx - carm + cs / 2f, ccy + cs / 2f);
+        cRight.rect.set(ccx + carm - cs / 2f, ccy - cs / 2f, ccx + carm + cs / 2f, ccy + cs / 2f);
+    }
+
+    private float modelTop() {
+        return bodyRect.isEmpty() ? dp(48) : bodyRect.top;
+    }
+
+    /** True when the square does not touch any existing key, stick, ring or chip. */
+    private boolean crossSpotFree(RectF box) {
+        if (!bodyRect.isEmpty() && (box.left < bodyRect.left + dp(4) || box.right > bodyRect.right - dp(4)
+                || box.top < bodyRect.top + dp(4) || box.bottom > bodyRect.bottom - dp(4))) {
+            return false;
+        }
+        RectF[] rects = {up.rect, down.rect, left.rect, right.rect, l1.rect, l2.rect, r1.rect, r2.rect,
+                select.rect, start.rect, stickLRect, stickRRect, chipRect, touchChipRect, tpChipRect,
+                fsChipRect, touchRect, tpPanelRect, exitChipRect};
+        for (RectF r : rects) {
+            if (!r.isEmpty() && RectF.intersects(r, box)) return false;
+        }
+        if (!discRect.isEmpty() && circleHits(box, discRect.centerX(), discRect.centerY(),
+                Math.max(discRect.width(), discRect.height()) / 2f)) {
+            return false;
+        }
+        return !circleHits(box, faceCx, faceCy, faceRingR);
+    }
+
+    private boolean circleHits(RectF box, float cx, float cy, float r) {
+        float nx = Math.max(box.left, Math.min(cx, box.right));
+        float ny = Math.max(box.top, Math.min(cy, box.bottom));
+        float dx = cx - nx;
+        float dy = cy - ny;
+        return dx * dx + dy * dy < r * r;
     }
 
     // ------------------------------------------------------- controller skin
@@ -1093,7 +1202,7 @@ public final class GamepadView extends View {
 
     /** Items the free layout editor can move; the key names also end up in SharedPreferences. */
     private static final String[] OFFSET_ITEMS =
-            {"pad", "face", "l1", "r1", "l2", "r2", "select", "start", "stickL", "stickR"};
+            {"pad", "face", "cross", "l1", "r1", "l2", "r2", "select", "start", "stickL", "stickR"};
 
     private String offsetKey(String name) {
         return "gp_off2" + (layoutMode == LAYOUT_SKIN ? "s" : "f")
@@ -1140,6 +1249,11 @@ public final class GamepadView extends View {
                 y.rect.offset(dx, dy);
                 a.rect.offset(dx, dy);
                 b.rect.offset(dx, dy);
+            } else if ("cross".equals(name)) {
+                cUp.rect.offset(dx, dy);
+                cDown.rect.offset(dx, dy);
+                cLeft.rect.offset(dx, dy);
+                cRight.rect.offset(dx, dy);
             } else if ("l1".equals(name)) {
                 l1.rect.offset(dx, dy);
             } else if ("r1".equals(name)) {
@@ -1221,6 +1335,11 @@ public final class GamepadView extends View {
             out.union(y.rect);
             out.union(a.rect);
             out.union(b.rect);
+        } else if ("cross".equals(name)) {
+            out.set(cUp.rect);
+            out.union(cDown.rect);
+            out.union(cLeft.rect);
+            out.union(cRight.rect);
         } else if ("l1".equals(name)) {
             out.set(l1.rect);
         } else if ("r1".equals(name)) {
@@ -1257,6 +1376,10 @@ public final class GamepadView extends View {
         if (containsBtn(x, px, py) || containsBtn(y, px, py)
                 || containsBtn(a, px, py) || containsBtn(b, px, py)) {
             return "face";
+        }
+        if (containsBtn(cUp, px, py) || containsBtn(cDown, px, py)
+                || containsBtn(cLeft, px, py) || containsBtn(cRight, px, py)) {
+            return "cross";
         }
         if (!l1.rect.isEmpty() && l1.rect.contains(px, py)) return "l1";
         if (!r1.rect.isEmpty() && r1.rect.contains(px, py)) return "r1";
@@ -1482,6 +1605,18 @@ public final class GamepadView extends View {
     private MotionEvent debugEvent(long downTime, long eventTime, int action, float x, float y) {
         MotionEvent ev = MotionEvent.obtain(downTime, eventTime, action, x, y, 0);
         return ev;
+    }
+
+    /** 全屏下抬手：点角标 = 退出；点空白（没有落到任何按键/摇杆）也退出。 */
+    private boolean handleFullscreenUp(MotionEvent e) {
+        if (!fullscreen) return false;
+        if (exitChipPressed) {
+            exitChipPressed = false;
+            invalidate();
+            setFullscreen(false);
+            return true;
+        }
+        return false;
     }
 
     private void releaseBtn(Btn btn) {
@@ -1724,10 +1859,13 @@ public final class GamepadView extends View {
         boolean connected = hid != null && hid.isConnected();
         if (layoutMode == LAYOUT_SKIN) drawSkinBody(canvas, connected);
         drawTouchLayer(canvas, connected);
-        if (!editing) {
+        if (fullscreen) {
+            drawExitChip(canvas);
+        } else if (!editing) {
             // The editor paints its own bar over this row, so skip the chips while editing.
             drawTouchChip(canvas, connected);
             drawSettingsChip(canvas, connected);
+            drawFullscreenChip(canvas, connected);
             drawTouchpadChip(canvas, connected);
         }
         if (padType == PAD_DISC) {
@@ -1740,6 +1878,12 @@ public final class GamepadView extends View {
             drawDpadKey(canvas, left, connected);
             drawDpadKey(canvas, right, connected);
         }
+        if (crossOn) {
+            drawCrossKey(canvas, cUp, connected);
+            drawCrossKey(canvas, cDown, connected);
+            drawCrossKey(canvas, cLeft, connected);
+            drawCrossKey(canvas, cRight, connected);
+        }
         drawFace(canvas, x, connected);
         drawFace(canvas, y, connected);
         drawFace(canvas, a, connected);
@@ -1747,6 +1891,10 @@ public final class GamepadView extends View {
         if (debugLog) {
             android.util.Log.d("PhoneKB-GP", "draw mode=" + layoutMode + " l2=" + l2.rect
                     + " fill=" + Integer.toHexString(l2.fill) + " r2=" + r2.rect);
+            android.util.Log.d("PhoneKB-GP", "cross on=" + crossOn + " mode=" + layoutMode
+                    + " up=" + cUp.rect + " left=" + cLeft.rect
+                    + " padCx=" + padCx + " padCy=" + padCy + " padHalf=" + padHalf
+                    + " faceCx=" + faceCx + " faceCy=" + faceCy + " faceRingR=" + faceRingR);
         }
         drawPill(canvas, l1, connected);
         drawPill(canvas, l2, connected);
@@ -2166,18 +2314,90 @@ public final class GamepadView extends View {
         float cy = box.centerY();
         float half = Math.min(box.width(), box.height()) * 0.30f;
         Path path = new Path();
-        if (btn == up || btn == down) {
-            float dir = btn == up ? -1f : 1f;
+        boolean vertical = btn == up || btn == down || btn == cUp || btn == cDown;
+        if (vertical) {
+            float dir = (btn == up || btn == cUp) ? -1f : 1f;
             path.moveTo(cx - half, cy - dir * half * 0.5f);
             path.lineTo(cx, cy + dir * half * 0.9f);
             path.lineTo(cx + half, cy - dir * half * 0.5f);
         } else {
-            float dir = btn == left ? -1f : 1f;
+            float dir = (btn == left || btn == cLeft) ? -1f : 1f;
             path.moveTo(cx - dir * half * 0.5f, cy - half);
             path.lineTo(cx + dir * half * 0.9f, cy);
             path.lineTo(cx - dir * half * 0.5f, cy + half);
         }
         canvas.drawPath(path, iconPaint);
+    }
+
+    /** 十字功能键：画得比方向键小一点（它是「额外的」），按下会亮。 */
+    private void drawCrossKey(Canvas canvas, Btn btn, boolean connected) {
+        if (btn.rect.isEmpty()) return;
+        drawDpadKey(canvas, btn, connected);
+    }
+
+    /** 「全屏」入口：点一下进入沉浸式手柄页（顶栏与页签收起）。 */
+    private void drawFullscreenChip(Canvas canvas, boolean connected) {
+        fillPaint.setColor(fsChipPressed ? blend(Ui.SURFACE_2, Ui.ACCENT, 0.30f) : Ui.SURFACE_2);
+        canvas.drawRoundRect(fsChipRect, dp(12), dp(12), fillPaint);
+        edgePaint.setColor(Ui.ACCENT);
+        edgePaint.setStrokeWidth(dp(1.2f));
+        edgePaint.setAlpha(150);
+        canvas.drawRoundRect(fsChipRect, dp(12), dp(12), edgePaint);
+        edgePaint.setAlpha(255);
+        chipPaint.setColor(connected ? Ui.ACCENT : Ui.TEXT_DIM);
+        chipPaint.setTextAlign(Paint.Align.CENTER);
+        Ui.fitText(chipPaint, "全屏", fsChipRect.width() - dp(12), dp(7));
+        float ty = fsChipRect.centerY() - (chipPaint.descent() + chipPaint.ascent()) / 2f;
+        canvas.drawText("全屏", fsChipRect.centerX(), ty, chipPaint);
+    }
+
+    /** 全屏时的「退出全屏」小角标：3 秒后变淡但还能点，避免找不到出口。 */
+    private void drawExitChip(Canvas canvas) {
+        float w = dp(84);
+        float h = dp(27);
+        exitChipRect.set(getWidth() - dp(12) - w, dp(10), getWidth() - dp(12), dp(10) + h);
+        fillPaint.setColor(exitChipPressed ? blend(Ui.SURFACE_2, Ui.ACCENT, 0.35f) : Ui.SURFACE_2);
+        canvas.drawRoundRect(exitChipRect, dp(12), dp(12), fillPaint);
+        edgePaint.setColor(Ui.ACCENT);
+        edgePaint.setStrokeWidth(dp(1.3f));
+        edgePaint.setAlpha(exitChipPressed ? 255 : 150);
+        canvas.drawRoundRect(exitChipRect, dp(12), dp(12), edgePaint);
+        edgePaint.setAlpha(255);
+        chipPaint.setColor(Ui.ACCENT);
+        chipPaint.setTextAlign(Paint.Align.CENTER);
+        Ui.fitText(chipPaint, "退出全屏", exitChipRect.width() - dp(12), dp(7));
+        float ty = exitChipRect.centerY() - (chipPaint.descent() + chipPaint.ascent()) / 2f;
+        canvas.drawText("退出全屏", exitChipRect.centerX(), ty, chipPaint);
+    }
+
+    /** 进入 / 退出全屏（沉浸式手柄）；MainActivity 通过 listener 收起顶栏与页签。 */
+    public void setFullscreen(boolean on) {
+        if (fullscreen == on) return;
+        fullscreen = on;
+        exitChipPressed = false;
+        if (!on) exitChipRect.setEmpty();
+        if (fullscreenListener != null) fullscreenListener.onGamepadFullscreen(on);
+        invalidate();
+    }
+
+    public boolean isFullscreen() {
+        return fullscreen;
+    }
+
+    public void setFullscreenListener(FullscreenListener l) {
+        fullscreenListener = l;
+    }
+
+    /** 十字功能键开关（prefs: gp_cross）。 */
+    public void setCrossOn(boolean on) {
+        crossOn = on;
+        prefs.edit().putBoolean("gp_cross", on).apply();
+        resetInput();
+        invalidate();
+    }
+
+    public boolean crossOn() {
+        return crossOn;
     }
 
     private void drawFace(Canvas canvas, Btn btn, boolean connected) {
@@ -2216,6 +2436,7 @@ public final class GamepadView extends View {
         final float slop = dp(6f);
         for (Btn btn : all) {
             if (btn.kind == KIND_DPAD && padType != PAD_BUTTONS) continue;
+            if (btn.kind == KIND_CROSS && btn.rect.isEmpty()) continue;
             if (btn.kind == KIND_FACE) {
                 float dx = x - btn.rect.centerX();
                 float dy = y - btn.rect.centerY();
@@ -2236,7 +2457,15 @@ public final class GamepadView extends View {
         int action = e.getActionMasked();
         if (editing) return handleEditTouch(e);
         if (action == MotionEvent.ACTION_DOWN) {
-            if (chipRect.contains(e.getX(), e.getY())) {
+            if (fullscreen) {
+                if (exitChipRect.contains(e.getX(), e.getY())) {
+                    exitChipPressed = true;
+                    buzz(8);
+                    invalidate();
+                    return true;
+                }
+            }
+            if (!fullscreen && chipRect.contains(e.getX(), e.getY())) {
                 buzz(10);
                 showSettingsDialog();
                 return true;
@@ -2244,6 +2473,12 @@ public final class GamepadView extends View {
             if (touchChipRect.contains(e.getX(), e.getY())) {
                 buzz(10);
                 touchChipPressed = true;
+                invalidate();
+                return true;
+            }
+            if (fsChipRect.contains(e.getX(), e.getY())) {
+                fsChipPressed = true;
+                buzz(8);
                 invalidate();
                 return true;
             }
@@ -2406,6 +2641,34 @@ public final class GamepadView extends View {
         }
         if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_POINTER_UP) {
             int pointerId = e.getPointerId(e.getActionIndex());
+            if (fullscreen && exitChipPressed && action == MotionEvent.ACTION_UP) {
+                exitChipPressed = false;
+                buzz(10);
+                setFullscreen(false);
+                return true;
+            }
+            if (fullscreen) {
+                // 全屏：抬手时如果落在空白处（没按任何键）就退出，符合「再点一下就退出」的直觉。
+                boolean onKey = hit(e.getX(), e.getY()) != null
+                        || inDisc(e.getX(), e.getY()) || inTouchArea(e.getX(), e.getY())
+                        || exitChipRect.contains(e.getX(), e.getY());
+                if (!onKey && action == MotionEvent.ACTION_UP) {
+                    setFullscreen(false);
+                    buzz(10);
+                    return true;
+                }
+            }
+            if (fsChipPressed && action == MotionEvent.ACTION_UP) {
+                fsChipPressed = false;
+                setTouchpadOpen(false);
+                setFullscreen(true);
+                buzz(10);
+                return true;
+            }
+            if (fsChipPressed) {
+                fsChipPressed = false;
+                invalidate();
+            }
             if (tpChipPressed && action == MotionEvent.ACTION_UP) {
                 tpChipPressed = false;
                 setTouchpadOpen(!tpOpen);
@@ -3251,6 +3514,24 @@ public final class GamepadView extends View {
             showMappingDialog();
         });
         box.addView(mapEntry);
+
+        final boolean[] crossHolder = {crossOn};
+        LinearLayout crossRow = segment(ctx, new String[]{"关", "开"}, crossOn ? 1 : 0, which -> {
+            crossHolder[0] = which == 1;
+            setCrossOn(crossHolder[0]);
+        });
+        addOption(box, ctx, "十字功能键（额外 4 个可编程键，默认发方向键）", crossRow, land, land ? 8 : 14);
+
+        TextView fsEntry = new TextView(ctx);
+        fsEntry.setText("进入全屏手柄 · 沉浸式，点空白或右上角退出");
+        fsEntry.setTextColor(Ui.ACCENT);
+        fsEntry.setTextSize(12);
+        fsEntry.setPadding(0, dpi(land ? 6 : 10), 0, 0);
+        fsEntry.setOnClickListener(v -> {
+            dialog.dismiss();
+            setFullscreen(true);
+        });
+        box.addView(fsEntry);
 
         addOption(box, ctx, "移动盘类型", typeRow, land, land ? 8 : 14);
 

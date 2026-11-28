@@ -115,6 +115,8 @@ public final class GamepadMap {
             HidConstants.GP_A, HidConstants.GP_B, HidConstants.GP_X, HidConstants.GP_Y,
             HidConstants.GP_L1, HidConstants.GP_R1, HidConstants.GP_L2, HidConstants.GP_R2,
             HidConstants.GP_SELECT, HidConstants.GP_START,
+            // v0.43.0: 四个「十字功能键」默认直接发方向 ↑↓←→（Xbox 十字键的行为）。
+            HidConstants.GP_CU, HidConstants.GP_CD, HidConstants.GP_CL, HidConstants.GP_CR,
     };
 
     private static final String PREFS = "phonekb";
@@ -168,10 +170,31 @@ public final class GamepadMap {
     }
 
     private static int defaultId(int physBit) {
+        // 十字功能键默认发它对应的方向（它们自己的 id 不是 HID 按钮位）。
+        int dirBit = dirOfCross(physBit);
+        if (dirBit != 0) {
+            for (Target t : TARGETS) {
+                if (t.type == T_GAME && t.value == dirBit) return t.id;
+            }
+        }
         for (Target t : TARGETS) {
             if (t.type == T_GAME && t.value == physBit) return t.id;
         }
         return 0;
+    }
+
+    /** 十字功能键 → 它默认对应的方向位；不是十字键返回 0。 */
+    public static int dirOfCross(int physBit) {
+        if (physBit == HidConstants.GP_CU) return HidConstants.GP_UP;
+        if (physBit == HidConstants.GP_CD) return HidConstants.GP_DOWN;
+        if (physBit == HidConstants.GP_CL) return HidConstants.GP_LEFT;
+        if (physBit == HidConstants.GP_CR) return HidConstants.GP_RIGHT;
+        return 0;
+    }
+
+    /** 这个物理键是不是四个十字功能键之一。 */
+    public static boolean isCross(int physBit) {
+        return dirOfCross(physBit) != 0;
     }
 
     private static int indexOfPhys(int physBit) {
@@ -289,6 +312,10 @@ public final class GamepadMap {
         if (physBit == HidConstants.GP_R1) return "R1";
         if (physBit == HidConstants.GP_L2) return "LT";
         if (physBit == HidConstants.GP_R2) return "RT";
+        if (physBit == HidConstants.GP_CU) return "十字键 ↑";
+        if (physBit == HidConstants.GP_CD) return "十字键 ↓";
+        if (physBit == HidConstants.GP_CL) return "十字键 ←";
+        if (physBit == HidConstants.GP_CR) return "十字键 →";
         if (physBit == HidConstants.GP_SELECT) return "SELECT";
         if (physBit == HidConstants.GP_START) return "START";
         return "按键";

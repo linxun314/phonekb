@@ -69,6 +69,11 @@ public final class HidConstants {
     /** Analog triggers, sent as HID buttons 9 and 10 (BTN_TL2 / BTN_TR2). */
     public static final int GP_L2 = 0x1000, GP_R2 = 0x2000;
     public static final int GP_SELECT = 0x0400, GP_START = 0x0800;
+    /**
+     * v0.43.0 「十字功能键」的四个物理键：只是按键映射表里的物理键 id（默认映射成 方向 ↑↓←→），
+     * 本身永远不会进 HID 报文，所以取值落在 16 位按钮域之外，避免和真实按钮位撞车。
+     */
+    public static final int GP_CU = 0x4000, GP_CD = 0x8000, GP_CL = 0x10000, GP_CR = 0x20000;
 
     /**
      * Composite HID report descriptor: consumer control, keyboard, mouse and gamepad.

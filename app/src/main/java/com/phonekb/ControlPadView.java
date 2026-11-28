@@ -113,6 +113,12 @@ public class ControlPadView extends View {
     private boolean stripDragged;
     /** 这次按下是不是真的按在滑块上（v0.40.0：只有抓到滑块才跟着手指走）。 */
     private boolean stripGrab;
+    /** 按下时落在哪一半（+1 上 / -1 下）：v0.43.0 起「点滑块不拖」也按这个方向发一格。 */
+    private int stripTapDir;
+    /** 这次按下是不是落在上下箭头里（箭头已经发过一格，抬手时不要再补）。 */
+    private boolean stripArrowDown;
+    /** 按下点的 y：拖动判定（>6 dp）以它为起点，避免点箭头后原地抖一下就算拖动。 */
+    private float stripDownY;
     /** 滑块当前所在的矩形（drawStrip 里更新），用于判断手指有没有抓到滑块。 */
     private final RectF stripThumbRect = new RectF();
     private float stripLastY;
@@ -444,8 +450,9 @@ public class ControlPadView extends View {
             hit.set(cx - hw, stripRect.centerY() - hh, cx + hw, stripRect.centerY() + hh);
             if (trackW <= 0f) return false;
         }
-        float padX = Ui.dp(getContext(), 12f);
-        float padY = Ui.dp(getContext(), 14f);
+        // v0.43.0：命中区收紧（原来 padY 14dp 让每颗箭头被吃掉 47dp，用户反馈「上下键点不动」）。
+        float padX = Ui.dp(getContext(), 10f);
+        float padY = Ui.dp(getContext(), 8f);
         hit.inset(-padX, -padY);
         // 别让命中区伸到整列外面去（否则点最上方箭头也会被判成抓滑块）
         float maxX = Math.min(stripRect.right, hit.right);
@@ -477,6 +484,8 @@ public class ControlPadView extends View {
         stripVel = 0f;
         stripTicks = 0;
         stripLastY = y;
+        stripDownY = y;
+        stripTapDir = tapDir;
         stripLastAt = SystemClock.uptimeMillis();
         haptic();
         if (grab) {
@@ -547,12 +556,20 @@ public class ControlPadView extends View {
         stripDown = false;
         scrollDir = 0;
         pressedKey = -1;
+        // v0.43.0：按在滑块上但没拖（单击）也发一格 —— 以前这条完全静默，用户以为滑块坏了。
+        if (wasDown && allowFling && stripGrab && !stripDragged && !stripArrowDown) {
+            hid.mouseWheel(stripTapDir);
+            if (HidManager.timingLogging()) {
+                Log.i("PhoneKB-Pad", "strip thumb tap -> wheel " + stripTapDir);
+            }
+        }
         if (wasDown && allowFling && stripDragged && stripVel != 0f && stripQueue == 0) {
             startStripFling(stripVel);
         }
         stripVel = 0f;
         stripDragged = false;
         stripGrab = false;
+        stripArrowDown = false;
         invalidate();
     }
 
@@ -613,8 +630,8 @@ public class ControlPadView extends View {
         canvas.drawPath(chev, chevronPaint(pressedKey == PRESS_SCROLL_DOWN, connected));
 
         // 常驻滑块：宽 30 dp、高 74 dp 的磨砂胶囊（抓住时宽 32 dp、略高，看得见"抓起来了"）
-        float thumbW = Ui.dp(getContext(), grabbed ? 32f : 30f);
-        float thumbH = Ui.dp(getContext(), grabbed ? 80f : 74f);
+        float thumbW = Ui.dp(getContext(), grabbed ? 36f : 34f);
+        float thumbH = Ui.dp(getContext(), grabbed ? 84f : 78f);
         float minCenter = topY + chevH + Ui.dp(getContext(), 4f) + thumbH / 2f;
         float maxCenter = botY - chevH - Ui.dp(getContext(), 4f) - thumbH / 2f;
         float cy = grabbed ? stripTouchY : track.centerY();
@@ -694,6 +711,38 @@ public class ControlPadView extends View {
         handler.postDelayed(() -> endStrip(false), 6000); // long enough to screenshot
     }
 
+    /**
+     * 调试用（v0.43.0）：走真实分支验证「点上下箭头一定发滚轮」——
+     * 1 = 点上半箭头，2 = 点下半箭头，3 = 点滑块中间（不拖）。配 --ei hidlog 1 看 logcat。
+     */
+    public void debugStripSendTest(int which) {
+        if (stripRect.isEmpty()) return;
+        float y;
+        int dir;
+        if (which == 1) {
+            y = scrollUpRect.centerY();
+            dir = 1;
+            stripArrowDown = true;
+        } else if (which == 2) {
+            y = scrollDownRect.centerY();
+            dir = -1;
+            stripArrowDown = true;
+        } else {
+            y = stripRect.centerY();
+            dir = 1;
+            stripArrowDown = false;
+        }
+        stripDownY = y;
+        stripTapDir = dir;
+        stripGrab = false;
+        stripDragged = false;
+        stripDown = true;
+        beginStrip(y, dir, false);
+        android.util.Log.i("PhoneKB-Pad", "striptest which=" + which + " onArrow=" + stripArrowDown
+                + " y=" + Math.round(y) + " dir=" + dir);
+        handler.postDelayed(() -> endStrip(true), 240);
+    }
+
     private void resetPressed() {
         pressedKey = -1;
         invalidate();
@@ -755,7 +804,10 @@ public class ControlPadView extends View {
                     // 点上半区 = 上一格，下半区 = 下一格。
                     // v0.40.0：只有手指真的落在滑块上才进入「抓着滑」；点箭头 / 点轨道空白
                     // 时滑块一动不动，只让箭头提亮（不然滑块会跟着乱跳）。
-                    boolean grab = stripThumbHit(x, y);
+                    // v0.43.0：落在上下箭头里永远算「点箭头」（立刻发一格），不会再被滑块命中区吃掉。
+                    boolean onArrow = scrollUpRect.contains(x, y) || scrollDownRect.contains(x, y);
+                    boolean grab = !onArrow && stripThumbHit(x, y);
+                    stripArrowDown = onArrow;
                     beginStrip(y, y < stripRect.centerY() ? 1 : -1, grab);
                     return true;
                 }
@@ -791,6 +843,22 @@ public class ControlPadView extends View {
             case MotionEvent.ACTION_MOVE: {
                 if (padActive) return pad.onTouch(e);
                 if (stripDown) {
+                    if (!stripGrab) {
+                        // v0.43.0：本来点的是箭头 / 轨道空白，只要手指纵向移动超过 6 dp 就转成拖动，
+                        // 这样「抓着滑块滑」和「按在箭头附近滑」都能滚，滑块不再只能靠正中那 74 dp 抓。
+                        if (Math.abs(e.getY() - stripDownY) > Ui.dp(getContext(), 6f)) {
+                            stripGrab = true;
+                            stripLastY = stripDownY;
+                            stripLastAt = SystemClock.uptimeMillis();
+                            stripAcc = 0f;
+                            handler.removeCallbacks(scrollRepeat);
+                            scrollDir = 0;
+                            pressedKey = -1;
+                            if (HidManager.timingLogging()) {
+                                Log.i("PhoneKB-Pad", "strip: press turned into drag");
+                            }
+                        }
+                    }
                     moveStrip(e.getY());
                     return true;
                 }
