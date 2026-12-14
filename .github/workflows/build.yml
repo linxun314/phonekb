@@ -37,6 +37,11 @@ jobs:
           # 预装/联网安装；失败也不影响，Gradle 构建时会自动补装缺失组件
           "$SDKM" "platform-tools" "platforms;android-36" "build-tools;36.1.0" || true
 
+      - name: Check media layouts and release channels
+        run: |
+          javac --release 17 -d build/checks app/src/main/java/com/phonekb/{ReleaseVersion,MediaLayout}.java tools/PhoneKbChecks.java
+          java -cp build/checks com.phonekb.PhoneKbChecks
+
       - name: Build with Gradle
         run: |
           chmod +x gradlew || true

@@ -41,8 +41,8 @@ public class TwoHandView extends View {
     private Listener listener;
     private int overlay = ControlPadView.OVERLAY_NONE;
 
-    private final Paint cardPaint = Ui.fill(Ui.SURFACE);
-    private final Paint keyPaint = Ui.fill(Ui.SURFACE_2);
+    private final Paint cardPaint = Ui.fill(0x70FFFFFF);
+    private final Paint keyPaint = Ui.fill(Ui.SURFACE);
     private final Paint pressPaint = Ui.fill(Ui.KEY_PRESSED);
     private final Paint iconPaint = Ui.fill(Ui.TEXT);
     private final Paint iconDimPaint = Ui.fill(Ui.TEXT_DIM);

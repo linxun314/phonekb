@@ -131,10 +131,10 @@ public final class GamepadView extends View {
     private final Btn right = new Btn(HidConstants.GP_RIGHT, KIND_DPAD, "", Ui.KEY, Ui.TEXT);
     private final Btn l1 = new Btn(HidConstants.GP_L1, KIND_PILL, "L1", Ui.KEY, Ui.TEXT);
     private final Btn r1 = new Btn(HidConstants.GP_R1, KIND_PILL, "R1", Ui.KEY, Ui.TEXT);
-    private final Btn x = new Btn(HidConstants.GP_X, KIND_FACE, "X", 0xFF22405F, Ui.TEXT);
-    private final Btn y = new Btn(HidConstants.GP_Y, KIND_FACE, "Y", 0xFF5A4716, Ui.TEXT);
-    private final Btn a = new Btn(HidConstants.GP_A, KIND_FACE, "A", 0xFF1F5136, Ui.TEXT);
-    private final Btn b = new Btn(HidConstants.GP_B, KIND_FACE, "B", 0xFF5B262B, Ui.TEXT);
+    private final Btn x = new Btn(HidConstants.GP_X, KIND_FACE, "X", 0xFF98CBFF, Ui.TEXT);
+    private final Btn y = new Btn(HidConstants.GP_Y, KIND_FACE, "Y", 0xFFFFE391, Ui.TEXT);
+    private final Btn a = new Btn(HidConstants.GP_A, KIND_FACE, "A", 0xFF97DCB8, Ui.TEXT);
+    private final Btn b = new Btn(HidConstants.GP_B, KIND_FACE, "B", 0xFFFF9FA9, Ui.TEXT);
     private final Btn select = new Btn(HidConstants.GP_SELECT, KIND_PILL, "SELECT", Ui.KEY, Ui.TEXT);
     private final Btn start = new Btn(HidConstants.GP_START, KIND_PILL, "START", Ui.KEY, Ui.TEXT);
 
@@ -1819,7 +1819,7 @@ public final class GamepadView extends View {
         float ky = cy + travel * (ay / 127f);
         fillPaint.setColor(active ? Ui.ACCENT : 0xFFEDF0F6);
         canvas.drawCircle(kx, ky, rad * 0.54f, fillPaint);
-        smallPaint.setColor(active ? 0xFF0B1020 : 0xFF3E4657);
+        smallPaint.setColor(active ? Ui.BG : 0xFF3E4657);
         smallPaint.setTextAlign(Paint.Align.CENTER);
         smallPaint.setTextSize(dp(13));
         canvas.drawText(label, kx, ky + dp(4.5f), smallPaint);
@@ -1834,7 +1834,7 @@ public final class GamepadView extends View {
                 getWidth() - dp(12), barBottom - dp(4));
         editBarLeft.set(editBarRight.left - dp(8) - dp(54), barTop + dp(4),
                 editBarRight.left - dp(8), barBottom - dp(4));
-        fillPaint.setColor(0xE6000000);
+        fillPaint.setColor(Ui.SURFACE);
         editBarFull.set(dp(8), barTop, getWidth() - dp(8), barBottom);
         canvas.drawRoundRect(editBarFull, dp(10), dp(10), fillPaint);
 
@@ -1850,7 +1850,7 @@ public final class GamepadView extends View {
         canvas.drawText("重置", editBarLeft.centerX(), editBarLeft.centerY() + dp(4), smallPaint);
         fillPaint.setColor(Ui.ACCENT);
         canvas.drawRoundRect(editBarRight, dp(9), dp(9), fillPaint);
-        smallPaint.setColor(0xFF0B1020);
+        smallPaint.setColor(Ui.BG);
         canvas.drawText("完成", editBarRight.centerX(), editBarRight.centerY() + dp(4), smallPaint);
 
         edgePaint.setColor(Ui.ACCENT);
@@ -3938,7 +3938,7 @@ public final class GamepadView extends View {
         });
         TextView save = new TextView(ctx);
         save.setText("保存");
-        save.setTextColor(0xFF0A1018);
+        save.setTextColor(Ui.BG);
         save.setTextSize(13);
         save.setTypeface(null, android.graphics.Typeface.BOLD);
         save.setGravity(Gravity.CENTER);

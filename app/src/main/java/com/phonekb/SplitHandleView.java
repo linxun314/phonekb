@@ -94,25 +94,12 @@ public class SplitHandleView extends View {
         float cy = h / 2f;
 
         int percent = Math.round(share * 100f);
-        String left;
-        String right;
-        if (dockMode) {
-            left = dragging ? "松手保存" : "拖动调整功能区";
-            right = "功能区 " + percent + "% / 留空 " + (100 - percent) + "%";
-        } else {
-            left = dragging ? "松手保存比例" : "拖动调整比例";
-            right = percent + "% / " + (100 - percent) + "%";
+        if (dragging) {
+            valuePaint.setColor(Ui.TEXT);
+            canvas.drawText(percent + "%", w - 12 * density, baseline(cy, valuePaint), valuePaint);
         }
-        int leftColor = dragging ? Ui.ACCENT : Ui.TEXT_DIM;
-        hintPaint.setColor(leftColor);
-        valuePaint.setColor(Ui.TEXT_DIM);
-        float pad = 14f * density;
-        float base = baseline(cy, hintPaint);
-        canvas.drawText(left, pad, base, hintPaint);
-        canvas.drawText(right, w - pad, base, valuePaint);
-
-        float pw = 60f * density;
-        float ph = 5f * density;
+        float pw = 42f * density;
+        float ph = 3f * density;
         Paint pill = dragging ? pillActivePaint : pillPaint;
         canvas.drawRoundRect(cx - pw / 2f, cy - ph / 2f, cx + pw / 2f, cy + ph / 2f,
                 ph / 2f, ph / 2f, pill);

@@ -13,14 +13,8 @@ import android.view.HapticFeedbackConstants;
 import android.view.MotionEvent;
 import android.view.View;
 
-/**
- * Touchpad page: overlay toggles on the left (digits / keyboard / menu), the trackpad in
- * the middle, a scroll column on the right and 返回 / 主页 / 后台 + 上一集 / 下一集 keys at
- * the bottom, following the Bluetooth Remote layout.
- *
- * A compact instance (left column hidden) is used by the touchpad overlay that opens
- * from the keyboard page. It keeps the same gestures and the same bottom nav keys.
- */
+/** The main pad has a shortcut row, a narrow wheel and three navigation keys.
+ * Compact overlays skip the shortcuts. The keyboard split uses just the pad. */
 public class ControlPadView extends View {
 
     public interface Listener {
@@ -49,17 +43,14 @@ public class ControlPadView extends View {
     private Listener listener;
     private int overlay = OVERLAY_NONE;
 
-    private final Paint cardPaint = Ui.fill(Ui.SURFACE);
-    private final Paint keyPaint = Ui.fill(Ui.SURFACE_2);
-    private final Paint pressPaint = Ui.fill(Ui.KEY_PRESSED);
-    private final Paint iconPaint = Ui.fill(Ui.TEXT);
-    private final Paint iconDimPaint = Ui.fill(Ui.TEXT_DIM);
-    private final Paint labelPaint;
-    private final Paint labelDimPaint;
-    private final Paint hintPaint;
-    private final Paint sensTextPaint;
-    private final Paint sensBgPaint = Ui.fill(Ui.SURFACE_2);
-    private final Paint sensStrokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint ink = Ui.fill(Ui.TEXT);
+    private final Paint line = Ui.fill(Ui.TEXT);
+    private final Paint label;
+    private final Paint pressed = Ui.fill(Ui.KEY_PRESSED);
+    private final RectF symbol = new RectF();
+    private final Path trail = new Path();
+    private final float unit;
+    private final android.graphics.DashPathEffect dashes;
 
     private final RectF numpadRect = new RectF();
     private final RectF keyboardRect = new RectF();
@@ -74,37 +65,6 @@ public class ControlPadView extends View {
     private final RectF recentsRect = new RectF();
     private final RectF sensChipRect = new RectF();
     private final RectF gestChipRect = new RectF();
-    private final Paint gestBgPaint = Ui.fill(Ui.SURFACE_2);
-    private final Paint gestStrokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint gestOnPaint;
-    private final Paint gestOffPaint;
-    // 苹果风格滚轮条（v0.40.0，F 版 macOS 胶囊滑块）：磨砂胶囊轨道 + 顶部一道高光 +
-    // 上下细 chevron + 一根常驻的 30 dp 磨砂白滑块（中间三条细纹）；按住拖动时滑块变亮并跟随手指。
-    private final Paint stripTrackPaint = Ui.fill(stripBlend(0xFFFFFF, 0.07f, Ui.SURFACE));
-    private final Paint stripSheenPaint = Ui.fill(stripBlend(0xFFFFFF, 0.04f, Ui.SURFACE));
-    private final Paint stripThumbPaint = Ui.fill(stripBlend(0xFFFFFF, 0.50f, Ui.SURFACE));
-    private final Paint stripThumbOnPaint = Ui.fill(stripBlend(0xFFFFFF, 0.88f, Ui.SURFACE));
-    private final Paint stripThumbOffPaint = Ui.fill(stripBlend(0xFFFFFF, 0.18f, Ui.SURFACE));
-    private final Paint stripGripPaint = Ui.fill(stripBlend(0x282C34, 0.55f, Ui.SURFACE));
-    private final Paint stripStrokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint stripThumbStrokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint stripChevPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-
-    /** 把 fg 按 alpha 混到 bg 上（都当不透明 RGB），用来拼出 macOS 那种磨砂色阶。 */
-    private static int stripBlend(int fg, float a, int bg) {
-        int fr = (fg >> 16) & 0xFF, fg2 = (fg >> 8) & 0xFF, fb = fg & 0xFF;
-        int br = (bg >> 16) & 0xFF, bg2 = (bg >> 8) & 0xFF, bb = bg & 0xFF;
-        int r = Math.round(fr * a + br * (1f - a));
-        int g = Math.round(fg2 * a + bg2 * (1f - a));
-        int b = Math.round(fb * a + bb * (1f - a));
-        return 0xFF000000 | (r << 16) | (g << 8) | b;
-    }
-
-    private final float margin;
-    private final float gap;
-    private final float cardRadius;
-    private final float keyRadius;
-
     private int pressedKey = -1;
     private int scrollDir;
     private boolean padActive;
@@ -218,33 +178,11 @@ public class ControlPadView extends View {
         this.compact = compact;
         this.padOnly = padOnly;
         pad = new PadController(this, hid);
-        margin = Ui.dp(context, 10);
-        gap = Ui.dp(context, 8);
-        cardRadius = Ui.dp(context, 20);
-        keyRadius = Ui.dp(context, 14);
-        labelPaint = Ui.text(context, 14, Ui.TEXT);
-        labelDimPaint = Ui.text(context, 14, Ui.TEXT_DIM);
-        hintPaint = Ui.text(context, 13, Ui.TEXT_DIM);
-        sensTextPaint = Ui.text(context, 11, Ui.ACCENT);
-        sensStrokePaint.setStyle(Paint.Style.STROKE);
-        sensStrokePaint.setStrokeWidth(Ui.dp(context, 1.2f));
-        sensStrokePaint.setColor(Ui.ACCENT);
-        gestStrokePaint.setStyle(Paint.Style.STROKE);
-        gestStrokePaint.setStrokeWidth(Ui.dp(context, 1.2f));
-        gestStrokePaint.setColor(Ui.ACCENT);
-        stripStrokePaint.setStyle(Paint.Style.STROKE);
-        stripStrokePaint.setStrokeWidth(Ui.dp(context, 0.9f));
-        stripStrokePaint.setColor(0x21FFFFFF);
-        stripThumbStrokePaint.setStyle(Paint.Style.STROKE);
-        stripThumbStrokePaint.setStrokeWidth(Ui.dp(context, 0.8f));
-        stripThumbStrokePaint.setColor(0x33FFFFFF);
-        stripChevPaint.setStyle(Paint.Style.STROKE);
-        stripChevPaint.setStrokeCap(Paint.Cap.ROUND);
-        stripChevPaint.setStrokeJoin(Paint.Join.ROUND);
-        stripChevPaint.setStrokeWidth(Ui.dp(context, 1.4f));
-        stripChevPaint.setColor(0x8CFFFFFF);
-        gestOnPaint = Ui.text(context, 11, Ui.ACCENT);
-        gestOffPaint = Ui.text(context, 11, Ui.TEXT_DIM);
+        unit = getResources().getDisplayMetrics().density;
+        dashes = new android.graphics.DashPathEffect(new float[]{1,5},0);
+        label = Ui.text(context, 14, Ui.TEXT);
+        line.setStyle(Paint.Style.STROKE);
+        line.setStrokeCap(Paint.Cap.ROUND);
         PointerSettings.init(context);
         PadGestures.init(context);
     }
@@ -262,172 +200,100 @@ public class ControlPadView extends View {
     @Override
     protected void onSizeChanged(int w, int h, int ow, int oh) {
         super.onSizeChanged(w, h, ow, oh);
-        float contentW = w - margin * 2f;
-        float contentH = h - margin * 2f;
-        if (contentW <= 0 || contentH <= 0) return;
+        float width = w / unit, height = h / unit;
         if (padOnly) {
-            padRect.set(margin, margin, w - margin, h - margin);
-            pad.setPadBounds(padRect);
-            return;
-        }
-        boolean land = w > h;
-        float bottomH = contentH * (land ? 0.2f : 0.18f);
-        float mainH = contentH - bottomH - gap;
-        float toggleW = compact ? 0f : Ui.dp(getContext(), land ? 62 : 54);
-        float scrollW = contentW * (land ? 0.16f : 0.15f);
-        float padW = contentW - scrollW - gap - (compact ? 0f : toggleW + gap);
-        if (mainH <= 0 || padW <= 0) return;
-
-        if (!compact) {
-            float toggleH = (mainH - gap * 2f) / 3f;
-            numpadRect.set(margin, margin, margin + toggleW, margin + toggleH);
-            keyboardRect.set(margin, numpadRect.bottom + gap, margin + toggleW, numpadRect.bottom + gap + toggleH);
-            menuRect.set(margin, keyboardRect.bottom + gap, margin + toggleW, margin + mainH);
-        }
-        float padLeft = margin + toggleW + (compact ? 0f : gap);
-        padRect.set(padLeft, margin, padLeft + padW, margin + mainH);
-        // Edge push needs the real pad rectangle, not the whole view.
-        pad.setPadBounds(padRect);
-        scrollUpRect.set(padRect.right + gap, margin, margin + contentW, margin + (mainH - gap) / 2f);
-        scrollDownRect.set(scrollUpRect.left, scrollUpRect.bottom + gap, scrollUpRect.right, margin + mainH);
-        // 两颗箭头 + 中间那道缝，合成一条连续的滚轮条。
-        stripRect.set(scrollUpRect);
-        stripRect.union(scrollDownRect);
-        updateSensChip();
-
-        float navTop = margin + mainH + gap;
-        float navBottom = margin + contentH;
-        // Three cells since v0.40.4: 返回 / 主页 / 后台. The middle key is gone (Android tablets
-        // ignore the mouse middle button) and the page-flip keys moved to the media page.
-        float cellW = (contentW - gap * 2f) / 3f;
-        backRect.set(margin, navTop, margin + cellW, navBottom);
-        homeRect.set(backRect.right + gap, navTop, backRect.right + gap + cellW, navBottom);
-        recentsRect.set(homeRect.right + gap, navTop, margin + contentW, navBottom);
-    }
-
-    @Override
-    protected void onDraw(Canvas canvas) {
-        super.onDraw(canvas);
-        canvas.drawColor(Ui.BG);
-        Paint icon = hid.isConnected() ? iconPaint : iconDimPaint;
-
-        if (padOnly) {
-            canvas.drawRoundRect(padRect, cardRadius, cardRadius, cardPaint);
-            Ui.textCenter(canvas, "触控区", padRect.centerX(), padRect.centerY() - Ui.dp(getContext(), 13), hintPaint);
-            Ui.textCenter(canvas, "单指移动 · 点击=左键 · 双指=滚动 / 右键", padRect.centerX(),
-                    padRect.centerY() + Ui.dp(getContext(), 14), hintPaint);
-            return;
-        }
-
-        if (!compact) {
-            drawKey(canvas, numpadRect, pressedKey == PRESS_NUMPAD || overlay == OVERLAY_NUMPAD);
-            drawDots(canvas, numpadRect.centerX(), numpadRect.centerY() - Ui.dp(getContext(), 16), 3, 2, icon);
-            Ui.textCenter(canvas, "数字", numpadRect.centerX(), numpadRect.centerY() + Ui.dp(getContext(), 20),
-                    overlay == OVERLAY_NUMPAD ? labelPaint : labelDimPaint);
-
-            drawKey(canvas, keyboardRect, pressedKey == PRESS_KEYBOARD || overlay == OVERLAY_KEYBOARD);
-            drawDots(canvas, keyboardRect.centerX(), keyboardRect.centerY() - Ui.dp(getContext(), 16), 4, 2, icon);
-            Ui.textCenter(canvas, "键盘", keyboardRect.centerX(), keyboardRect.centerY() + Ui.dp(getContext(), 20),
-                    overlay == OVERLAY_KEYBOARD ? labelPaint : labelDimPaint);
-
-            drawKey(canvas, menuRect, pressedKey == PRESS_MENU);
-            float iconHalf = Ui.dp(getContext(), 13);
-            RectF menuIcon = new RectF(menuRect.centerX() - iconHalf, menuRect.centerY() - Ui.dp(getContext(), 29),
-                    menuRect.centerX() + iconHalf, menuRect.centerY() - Ui.dp(getContext(), 3));
-            Icons.draw(canvas, Icons.MENU, menuIcon, icon);
-            Ui.textCenter(canvas, "菜单", menuRect.centerX(), menuRect.centerY() + Ui.dp(getContext(), 20), labelDimPaint);
-        }
-
-        canvas.drawRoundRect(padRect, cardRadius, cardRadius, cardPaint);
-        Ui.textCenter(canvas, "触控区", padRect.centerX(), padRect.centerY() - Ui.dp(getContext(), 13), hintPaint);
-        Ui.textCenter(canvas, "单指移动 · 点击=左键 · 双指=滚动 / 右键", padRect.centerX(),
-                padRect.centerY() + Ui.dp(getContext(), 14), hintPaint);
-        drawSensChip(canvas);
-        drawGestChip(canvas);
-
-        drawStrip(canvas);
-
-        drawKey(canvas, backRect, pressedKey == PRESS_BACK);
-        drawKey(canvas, homeRect, pressedKey == PRESS_HOME);
-        drawKey(canvas, recentsRect, pressedKey == PRESS_RECENTS);
-        Icons.draw(canvas, Icons.BACK, iconBox(backRect), icon);
-        Icons.draw(canvas, Icons.HOME, iconBox(homeRect), icon);
-        Icons.draw(canvas, Icons.RECENTS, iconBox(recentsRect), icon);
-    }
-
-    /** 「灵敏度 1.0x」 pill in the top-left corner of the trackpad card (touchpad page only). */
-    private void updateSensChip() {
-        if (!showSensChip()) {
-            sensChipRect.setEmpty();
-            return;
-        }
-        float chipW = Ui.dp(getContext(), 92);
-        float chipH = Ui.dp(getContext(), 26);
-        float left = padRect.left + Ui.dp(getContext(), 10);
-        float top = padRect.top + Ui.dp(getContext(), 10);
-        sensChipRect.set(left, top, left + chipW, top + chipH);
-        // The gesture switch sits right next to the sensitivity chip: one tap turns every
-        // gesture off (and back on) without opening any dialog.
-        float gestW = Ui.dp(getContext(), 82);
-        float gestLeft = sensChipRect.right + Ui.dp(getContext(), 8);
-        if (gestLeft + gestW < padRect.right - Ui.dp(getContext(), 8)) {
-            gestChipRect.set(gestLeft, top, gestLeft + gestW, top + chipH);
+            padRect.set(0, 0, w, h);
         } else {
-            gestChipRect.setEmpty();
-        }
-    }
-
-    private boolean showSensChip() {
-        return !compact && !padOnly && padRect.width() > Ui.dp(getContext(), 180)
-                && padRect.height() > Ui.dp(getContext(), 140);
-    }
-
-    private void drawSensChip(Canvas canvas) {
-        if (sensChipRect.isEmpty()) return;
-        canvas.drawRoundRect(sensChipRect, Ui.dp(getContext(), 13), Ui.dp(getContext(), 13), sensBgPaint);
-        canvas.drawRoundRect(sensChipRect, Ui.dp(getContext(), 13), Ui.dp(getContext(), 13), sensStrokePaint);
-        Ui.textCenter(canvas, "灵敏度 " + PointerSettings.speedLabel(getContext()),
-                sensChipRect.centerX(), sensChipRect.centerY() + Ui.dp(getContext(), 4), sensTextPaint);
-    }
-
-    /** 「手势 开 / 关」 chip — the one-tap master switch for the v0.39.0 gesture set. */
-    private void drawGestChip(Canvas canvas) {
-        if (gestChipRect.isEmpty()) return;
-        float radius = Ui.dp(getContext(), 13);
-        canvas.drawRoundRect(gestChipRect, radius, radius, gestBgPaint);
-        boolean on = PadGestures.on();
-        if (on) canvas.drawRoundRect(gestChipRect, radius, radius, gestStrokePaint);
-        Ui.textCenter(canvas, on ? "手势 开" : "手势 关", gestChipRect.centerX(),
-                gestChipRect.centerY() + Ui.dp(getContext(), 4), on ? gestOnPaint : gestOffPaint);
-    }
-
-    private void drawKey(Canvas canvas, RectF rect, boolean pressed) {
-        if (rect.isEmpty()) return;
-        canvas.drawRoundRect(rect, keyRadius, keyRadius, pressed ? pressPaint : keyPaint);
-    }
-
-    private RectF iconBox(RectF rect) {
-        RectF box = new RectF(rect);
-        box.inset(rect.width() * 0.28f, rect.height() * 0.22f);
-        return box;
-    }
-
-    private void drawDots(Canvas canvas, float cx, float cy, int cols, int rows, Paint paint) {
-        Paint dot = new Paint(paint);
-        dot.setStyle(Paint.Style.FILL);
-        float r = Ui.dp(getContext(), 2.4f);
-        float stepX = Ui.dp(getContext(), 9);
-        float stepY = Ui.dp(getContext(), 9);
-        for (int row = 0; row < rows; row++) {
-            for (int col = 0; col < cols; col++) {
-                float x = cx + (col - (cols - 1) / 2f) * stepX;
-                float y = cy + (row - (rows - 1) / 2f) * stepY;
-                canvas.drawCircle(x, y, r, dot);
+            float top = compact ? 0 : 48;
+            float bottom = height - Math.min(76, Math.max(48, height * .1f));
+            if (!compact) {
+                row(0, top, width, numpadRect, keyboardRect, menuRect, gestChipRect, sensChipRect);
             }
+            row(bottom, height, width, backRect, homeRect, recentsRect);
+            padRect.set(0, top * unit, (width - 48) * unit, bottom * unit);
+            stripRect.set(padRect.right, padRect.top, w, padRect.bottom);
+            float arrow = Math.min(48, (bottom - top) / 3) * unit;
+            scrollUpRect.set(stripRect.left, stripRect.top, w, stripRect.top + arrow);
+            scrollDownRect.set(stripRect.left, stripRect.bottom - arrow, w, stripRect.bottom);
+            stripThumbRect.setEmpty();
+        }
+        pad.setPadBounds(padRect);
+    }
+
+    private void row(float top, float bottom, float width, RectF... cells) {
+        float step = width / cells.length;
+        for (int i = 0; i < cells.length; i++) {
+            cells[i].set(step * i * unit, top * unit, step * (i + 1) * unit, bottom * unit);
         }
     }
 
-    /** Opens the 「指针灵敏度」 dialog (debug hook + the chip tap both end up here). */
+    private void button(Canvas c, RectF area, int glyph, boolean down) {
+        float half = Math.min(19 * unit, Math.min(area.width(), area.height()) * .42f);
+        float x = area.centerX(), y = area.centerY();
+        if (down) c.drawCircle(x, y, half, pressed);
+        symbol.set(x - half, y - half, x + half, y + half);
+        Icons.draw(c, glyph, symbol, ink);
+    }
+
+    @Override protected void onDraw(Canvas c) {
+        super.onDraw(c);
+        if (!compact) {
+            if (pressedKey == PRESS_NUMPAD || overlay == OVERLAY_NUMPAD)
+                c.drawCircle(numpadRect.centerX(), numpadRect.centerY(), 20 * unit, pressed);
+            Ui.textCenter(c, "123", numpadRect.centerX(), numpadRect.centerY(), label);
+            button(c, keyboardRect, Icons.KEYS, pressedKey == PRESS_KEYBOARD || overlay == OVERLAY_KEYBOARD);
+            button(c, menuRect, Icons.MENU, pressedKey == PRESS_MENU);
+            label.setColor(PadGestures.on() ? Ui.TEXT : Ui.TEXT_DIM);
+            Ui.textCenter(c, PadGestures.on() ? "手势" : "已关", gestChipRect.centerX(), gestChipRect.centerY(), label);
+            label.setColor(Ui.TEXT);
+            Ui.textCenter(c, PointerSettings.speedLabel(getContext()), sensChipRect.centerX(), sensChipRect.centerY(), label);
+        }
+        if (!padOnly) {
+            button(c, backRect, Icons.BACK, pressedKey == PRESS_BACK);
+            button(c, homeRect, Icons.HOME, pressedKey == PRESS_HOME);
+            button(c, recentsRect, Icons.RECENTS, pressedKey == PRESS_RECENTS);
+            drawStrip(c);
+        }
+        // Local touch feedback only. Never claim to know the remote cursor position.
+        if (padActive && !PointerSettings.fast()) {
+            c.save();
+            c.clipRect(padRect);
+            line.setStrokeWidth(1.5f * unit);
+            c.drawCircle(contactX, contactY, 21 * unit, line);
+            c.restore();
+        } else if (!compact && padRect.height() > 140 * unit) {
+            c.save();
+            c.translate(padRect.centerX(), padRect.centerY());
+            c.scale(unit, unit);
+            line.setStrokeWidth(1.35f);
+            trail.rewind();
+            trail.moveTo(-80,52);
+            trail.cubicTo(-60,29,8,50,-12,21);
+            trail.cubicTo(-29,4,-34,51,5,30);
+            trail.quadTo(18,23,19,9);
+            line.setPathEffect(dashes);
+            c.drawPath(trail,line);
+            line.setPathEffect(null);
+            trail.rewind();
+            trail.moveTo(-4,-31); trail.lineTo(44,-13); trail.lineTo(24,-6);
+            trail.close(); trail.moveTo(-4,-31); trail.lineTo(22,-3);
+            trail.lineTo(23,7); trail.lineTo(15,1); trail.lineTo(7,6);
+            trail.close(); c.drawPath(trail, ink);
+            c.restore();
+        }
+    }
+
+    private float contactX, contactY;
+    private boolean forwardTouch(MotionEvent event) {
+        boolean handled = pad.onTouch(event);
+        if (!PointerSettings.fast()) {
+            contactX = event.getX();
+            contactY = event.getY();
+            postInvalidateOnAnimation();
+        }
+        return handled;
+    }
+
     public void showSensitivityDialog() {
         SensitivityDialog.show(getContext(), this::invalidate);
     }
@@ -441,24 +307,9 @@ public class ControlPadView extends View {
      * stripThumbRect 只在绘制时更新；还没画过时按轨道中心兜底。
      */
     private boolean stripThumbHit(float x, float y) {
-        RectF hit = new RectF(stripThumbRect);
-        if (hit.isEmpty()) {
-            float trackW = Math.min(stripRect.width(), Ui.dp(getContext(), 56f));
-            float cx = stripRect.centerX();
-            float hw = Ui.dp(getContext(), 15f);
-            float hh = Ui.dp(getContext(), 37f);
-            hit.set(cx - hw, stripRect.centerY() - hh, cx + hw, stripRect.centerY() + hh);
-            if (trackW <= 0f) return false;
-        }
-        // v0.43.0：命中区收紧（原来 padY 14dp 让每颗箭头被吃掉 47dp，用户反馈「上下键点不动」）。
-        float padX = Ui.dp(getContext(), 10f);
-        float padY = Ui.dp(getContext(), 8f);
-        hit.inset(-padX, -padY);
-        // 别让命中区伸到整列外面去（否则点最上方箭头也会被判成抓滑块）
-        float maxX = Math.min(stripRect.right, hit.right);
-        float minY = Math.max(stripRect.top, hit.top);
-        float maxY = Math.min(stripRect.bottom, hit.bottom);
-        return x >= hit.left && x <= maxX && y >= minY && y <= maxY;
+        float half = Math.max(24 * unit, stripThumbRect.height() / 2 + 6 * unit);
+        float center = stripThumbRect.isEmpty() ? stripRect.centerY() : stripThumbRect.centerY();
+        return stripRect.contains(x,y) && Math.abs(y - center) <= half;
     }
 
     /**
@@ -487,8 +338,8 @@ public class ControlPadView extends View {
         stripDownY = y;
         stripTapDir = tapDir;
         stripLastAt = SystemClock.uptimeMillis();
-        haptic();
         if (grab) {
+            haptic();
             // 抓滑块：上下键完全静默（不发格、不亮箭头、不排连滚），滑块跟着手指走。
             stripTouchY = y;
             scrollDir = 0;
@@ -504,6 +355,7 @@ public class ControlPadView extends View {
         scrollDir = tapDir;
         pressedKey = tapDir > 0 ? PRESS_SCROLL_UP : PRESS_SCROLL_DOWN;
         hid.mouseWheel(tapDir);
+        haptic();
         handler.removeCallbacks(scrollRepeat);
         // 第一次重复稍微等一会儿：先把「点一下」和「按住」区分开，再进入连续慢速滚动
         handler.postDelayed(scrollRepeat, 150);
@@ -593,72 +445,19 @@ public class ControlPadView extends View {
      * chevron + 一根常驻的 30 dp 磨砂白滑块（中间三条细纹）。按住拖动时滑块变亮、变粗一点点并
      * 跟着手指走，对应方向的箭头同时提亮；断开时整体压暗。
      */
-    private void drawStrip(Canvas canvas) {
+    private void drawStrip(Canvas c) {
         if (stripRect.isEmpty()) return;
-        // 横屏时这一列很宽，轨道不能跟着变宽（会撑成一个超宽大胶囊）：轨道固定最宽 56 dp，
-        // 居中放在整列里，但命中区仍然是整列，好按。
-        float trackW = Math.min(stripRect.width(), Ui.dp(getContext(), 56f));
-        float cx = stripRect.centerX();
-        RectF track = new RectF(cx - trackW / 2f, stripRect.top, cx + trackW / 2f, stripRect.bottom);
-        float radius = Ui.dp(getContext(), 16f);
-        canvas.drawRoundRect(track, radius, radius, stripTrackPaint);
-        canvas.drawRoundRect(track, radius, radius, stripStrokePaint);
-        // 顶部一道高光，做出玻璃感
-        float sheenInset = Ui.dp(getContext(), 1.2f);
-        RectF sheen = new RectF(track.left + sheenInset, track.top + sheenInset,
-                track.right - sheenInset, track.top + Ui.dp(getContext(), 9f));
-        canvas.drawRoundRect(sheen, Ui.dp(getContext(), 8f), Ui.dp(getContext(), 8f), stripSheenPaint);
-
-        // 只有真正抓住滑块才算「拖动中」：点箭头 / 点轨道空白时滑块一动不动，也不变白。
-        boolean grabbed = stripDown && stripGrab;
-        boolean connected = hid.isConnected();
-        float inset = Ui.dp(getContext(), 16f);
-        float chevHalf = Ui.dp(getContext(), 3.6f);
-        float chevH = Ui.dp(getContext(), 2.6f);
-        float topY = track.top + inset;
-        float botY = track.bottom - inset;
-
-        Path chev = new Path();
-        chev.moveTo(cx - chevHalf, topY + chevH);
-        chev.lineTo(cx, topY);
-        chev.lineTo(cx + chevHalf, topY + chevH);
-        canvas.drawPath(chev, chevronPaint(pressedKey == PRESS_SCROLL_UP, connected));
-        chev.reset();
-        chev.moveTo(cx - chevHalf, botY - chevH);
-        chev.lineTo(cx, botY);
-        chev.lineTo(cx + chevHalf, botY - chevH);
-        canvas.drawPath(chev, chevronPaint(pressedKey == PRESS_SCROLL_DOWN, connected));
-
-        // 常驻滑块：宽 30 dp、高 74 dp 的磨砂胶囊（抓住时宽 32 dp、略高，看得见"抓起来了"）
-        float thumbW = Ui.dp(getContext(), grabbed ? 36f : 34f);
-        float thumbH = Ui.dp(getContext(), grabbed ? 84f : 78f);
-        float minCenter = topY + chevH + Ui.dp(getContext(), 4f) + thumbH / 2f;
-        float maxCenter = botY - chevH - Ui.dp(getContext(), 4f) - thumbH / 2f;
-        float cy = grabbed ? stripTouchY : track.centerY();
-        if (cy < minCenter) cy = minCenter;
-        if (cy > maxCenter) cy = maxCenter;
-        RectF thumb = new RectF(cx - thumbW / 2f, cy - thumbH / 2f, cx + thumbW / 2f, cy + thumbH / 2f);
-        stripThumbRect.set(thumb);
-        float tr = Ui.dp(getContext(), 15f);
-        Paint thumbFill = !connected ? stripThumbOffPaint : (grabbed ? stripThumbOnPaint : stripThumbPaint);
-        canvas.drawRoundRect(thumb, tr, tr, thumbFill);
-        canvas.drawRoundRect(thumb, tr, tr, stripThumbStrokePaint);
-        // 三条细纹：一眼看出这根东西可以抓
-        float gripHalf = Ui.dp(getContext(), 7f);
-        float gripW = Ui.dp(getContext(), 1.2f);
-        for (int i = -1; i <= 1; i++) {
-            float gy = cy + i * Ui.dp(getContext(), 6f);
-            RectF g = new RectF(cx - gripHalf, gy - gripW / 2f, cx + gripHalf, gy + gripW / 2f);
-            canvas.drawRoundRect(g, gripW / 2f, gripW / 2f, stripGripPaint);
-        }
-    }
-
-    /** chevron 的颜色 / 粗细：按下时更白更粗，未连接时整体压暗。 */
-    private Paint chevronPaint(boolean on, boolean connected) {
-        stripChevPaint.setStrokeWidth(Ui.dp(getContext(), on ? 2f : 1.4f));
-        if (!connected) stripChevPaint.setColor(0x4DFFFFFF);
-        else stripChevPaint.setColor(on ? 0xFFFFFFFF : 0x8CFFFFFF);
-        return stripChevPaint;
+        button(c, scrollUpRect, Icons.UP_ARROW, pressedKey == PRESS_SCROLL_UP);
+        button(c, scrollDownRect, Icons.DOWN_ARROW, pressedKey == PRESS_SCROLL_DOWN);
+        boolean grab = stripDown && stripGrab;
+        float x = stripRect.centerX(), top = scrollUpRect.bottom, bottom = scrollDownRect.top;
+        float half = Math.min((bottom - top) / 2, (grab ? 42 : 36) * unit);
+        float y = grab ? Math.max(top + half, Math.min(bottom - half, stripTouchY)) : stripRect.centerY();
+        float r = (grab ? 7 : 5) * unit;
+        line.setStrokeWidth(1.4f * unit);
+        c.drawLine(x, top, x, bottom, line);
+        stripThumbRect.set(x - r, y - half, x + r, y + half);
+        c.drawRoundRect(stripThumbRect, r, r, ink);
     }
 
     /**
@@ -757,7 +556,7 @@ public class ControlPadView extends View {
                 if (padOnly) {
                     if (padRect.contains(x, y)) {
                         padActive = true;
-                        return pad.onTouch(e);
+                        return forwardTouch(e);
                     }
                     return true;
                 }
@@ -778,8 +577,8 @@ public class ControlPadView extends View {
                     }
                     if (menuRect.contains(x, y)) {
                         pressedKey = PRESS_MENU;
-                        haptic();
                         hid.tapConsumer(HidConstants.CONSUMER_MENU);
+                        haptic();
                         invalidate();
                         return true;
                     }
@@ -813,35 +612,35 @@ public class ControlPadView extends View {
                 }
                 if (backRect.contains(x, y)) {
                     pressedKey = PRESS_BACK;
-                    haptic();
                     hid.tapConsumer(HidConstants.CONSUMER_AC_BACK);
+                    haptic();
                     invalidate();
                     return true;
                 }
                 if (homeRect.contains(x, y)) {
                     pressedKey = PRESS_HOME;
-                    haptic();
                     hid.tapConsumer(HidConstants.CONSUMER_AC_HOME);
+                    haptic();
                     invalidate();
                     return true;
                 }
                 if (recentsRect.contains(x, y)) {
                     pressedKey = PRESS_RECENTS;
-                    haptic();
                     hid.tapCombo(HidConstants.MOD_LEFT_GUI, HidConstants.KEY_TAB);
+                    haptic();
                     invalidate();
                     return true;
                 }
                 if (padRect.contains(x, y)) {
                     padActive = true;
-                    return pad.onTouch(e);
+                    return forwardTouch(e);
                 }
                 return true;
             }
             case MotionEvent.ACTION_POINTER_DOWN:
             case MotionEvent.ACTION_POINTER_UP:
             case MotionEvent.ACTION_MOVE: {
-                if (padActive) return pad.onTouch(e);
+                if (padActive) return forwardTouch(e);
                 if (stripDown) {
                     if (!stripGrab) {
                         // v0.43.0：本来点的是箭头 / 轨道空白，只要手指纵向移动超过 6 dp 就转成拖动，
@@ -867,7 +666,7 @@ public class ControlPadView extends View {
             case MotionEvent.ACTION_UP:
             case MotionEvent.ACTION_CANCEL: {
                 if (padActive) {
-                    boolean handled = pad.onTouch(e);
+                    boolean handled = forwardTouch(e);
                     padActive = false;
                     resetPressed();
                     return handled;

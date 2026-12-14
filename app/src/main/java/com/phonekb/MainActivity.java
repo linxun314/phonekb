@@ -68,19 +68,12 @@ public class MainActivity extends Activity {
     private ControlPadView overlayTouchpad;
     private TextView statusDot;
     private TextView statusTitle;
-    private TextView statusDetail;
-    private TextView pairButton;
+    private ModePanel modePanel;
+    private TextView more;
+    private Community community;
     private final TextView[] tabs = new TextView[TAB_NAMES.length];
-    private View oneHandPill;
-    private View handPill;
     private TextView footer;
-    private PowerButtonView powerButton;
-    private LinearLayout devicePill;
-    private IconView devicePillIcon;
-    private TextView rotateButton;
     private TextView swapPill;
-    private LinearLayout modePill;
-    private TextView modeLabel;
     private boolean twoHandSwapped;
     /** 平板模式 = Android tablet; 电脑模式 = Windows PC. Same Bluetooth HID link either way. */
     private boolean pcMode;
@@ -114,9 +107,9 @@ public class MainActivity extends Activity {
     private static final float SPLIT_MAX = 0.62f;
     private static final float[] SPLIT_SNAPS = {0.48f, 0.58f, 0.62f};
 
-    private static final float DOCK_TOUCH_DEFAULT = 0.80f;
+    private static final float DOCK_TOUCH_DEFAULT = 1f;
     private static final float DOCK_TOUCH_MIN = 0.45f;
-    private static final float DOCK_MEDIA_DEFAULT = 0.78f;
+    private static final float DOCK_MEDIA_DEFAULT = 1f;
     private static final float DOCK_MEDIA_MIN = 0.55f;
 
     private float kbSplit = SPLIT_DEFAULT;
@@ -138,9 +131,6 @@ public class MainActivity extends Activity {
     private int simWidthDp;
     /** Debug-only override: pretend the system font scale is different (adb --ef simfont). */
     private float simFontScale;
-
-    /** Current adaptive toolbar (landscape compact bar or portrait header), for debug hooks. */
-    private ChromeBar chromeBar;
 
     private final Runnable retryIfError = new Runnable() {
         @Override
@@ -200,12 +190,14 @@ public class MainActivity extends Activity {
         hid = HidManager.get(this);
         hid.setListener(hidListener);
 
+        community = new Community(this, prefs);
         setContentView(buildUi());
         applyStatus();
         applyModeVisibility();
         applyIntentExtras(getIntent());
         startKeepAlive();
         maybeShowFirstRunHelp();
+        community.checkIfDue();
         if (contentFrame != null) contentFrame.post(this::applyImmersive);
     }
 
@@ -252,8 +244,6 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onPause() {
-        // A floating overflow menu must not survive the activity going away (rotation, recreate, tablet switch).
-        if (chromeBar != null) chromeBar.dismissOverflow();
         // Leaving the foreground must not leave a key/button held on the host (Windows keeps it lit otherwise).
         if (hid != null) hid.releaseAllInputs();
         if (gamepadView != null) gamepadView.releaseAll();
@@ -290,11 +280,18 @@ public class MainActivity extends Activity {
         contentFrame = new FrameLayout(this);
         buildContent();
         buildOverlay();
-        root.addView(contentFrame, new LinearLayout.LayoutParams(
+        View body = contentFrame;
+        modePanel = null;
+        if (!landscape) {
+            modePanel = new ModePanel(this, TAB_NAMES, this::selectTab);
+            modePanel.addView(contentFrame, new LinearLayout.LayoutParams(0, -1, 1));
+            body = modePanel;
+        }
+        root.addView(body, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
         footer = new TextView(this);
-        footer.setText("PhoneKB v0.44.0 · 蓝牙 HID · 平板 / 电脑 · 键盘 / 触控板 / 媒体 / 手柄");
+        footer.setText("PhoneKB v0.50.0 · 蓝牙 HID · 平板 / 电脑 · 键盘 / 触控板 / 媒体 / 手柄");
         footer.setTextColor(Ui.TEXT_DIM);
         footer.setTextSize(11);
         footer.setGravity(Gravity.CENTER);
@@ -365,16 +362,80 @@ public class MainActivity extends Activity {
     }
 
     private void buildChrome() {
-        if (chrome == null) return;
-        if (chromeBar != null) chromeBar.dismissOverflow();
-        chrome.removeAllViews();
-        chromeBar = null;
-        if (landscape) buildCompactChrome();
-        else {
-            buildHeader();
-            buildPortraitTabBar();
+        int hit = Math.round(48 * getResources().getDisplayMetrics().density);
+        LinearLayout bar = new LinearLayout(this);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        bar.setPadding(dp(12), 0, dp(3), 0);
+        chrome.addView(bar, new LinearLayout.LayoutParams(-1, landscape ? hit : Math.max(hit, dp(60))));
+        statusDot = plainText("●", 12, Ui.WARN);
+        bar.addView(statusDot);
+        statusTitle = plainText("未连接", landscape ? 14 : 18, Ui.TEXT);
+        statusTitle.setPadding(dp(8), 0, dp(4), 0);
+        statusTitle.setSingleLine(true);
+        statusTitle.setEllipsize(TextUtils.TruncateAt.END);
+        statusTitle.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+        statusTitle.setOnClickListener(v -> {
+            if (hid.isConnected()) showDeviceSheet();
+            else if (hid.getState() == HidManager.STATE_ERROR) retryIfError.run();
+            else beginPairing();
+        });
+        statusTitle.setOnLongClickListener(v -> { showDeviceSheet(); return true; });
+        bar.addView(statusTitle, new LinearLayout.LayoutParams(0, -1, 1.5f));
+        for (int i = 0; i < tabs.length; i++) {
+            tabs[i] = null;
+            if (!landscape) continue;
+            final int index = i;
+            TextView tab = plainText(TAB_NAMES[i], 14, Ui.TEXT);
+            tab.setSingleLine();
+            Ui.autoSize(tab, 14, 10);
+            tab.setOnClickListener(v -> selectTab(index));
+            tabs[i] = tab;
+            bar.addView(tab, new LinearLayout.LayoutParams(hit, -1, .25f));
         }
+        swapPill = plainText("互换", 13, Ui.TEXT);
+        swapPill.setOnClickListener(v -> toggleTwoHandSwap());
+        bar.addView(swapPill, hit, hit);
+        IconView rotate = new IconView(this, Icons.ROTATE, Ui.TEXT);
+        rotate.setContentDescription("旋转，长按跟随系统");
+        rotate.setOnClickListener(v -> toggleOrientation());
+        rotate.setOnLongClickListener(v -> { resetOrientationToSystem(); return true; });
+        bar.addView(rotate, hit, hit);
+        more = plainText("•••", 18, Ui.TEXT);
+        more.setContentDescription("更多");
+        more.setOnClickListener(this::showActions);
+        bar.addView(more, hit, hit);
         refreshSwapPill();
+    }
+
+    private void showActions(View anchor) {
+        PopupMenu menu = new PopupMenu(this, anchor);
+        String[] items = {"设备管理", hid.isConnected() ? "配对新设备" : "开始配对",
+                pcMode ? "切换到平板模式" : "切换到电脑模式", "重新连接", "更多设置",
+                "使用说明", "问题反馈", "版本与更新", "电源键"};
+        for (int i = 0; i < items.length; i++) menu.getMenu().add(0, i, i, items[i]);
+        if (hid.isConnected()) menu.getMenu().findItem(3).setVisible(false);
+        menu.setOnMenuItemClickListener(item -> {
+            switch (item.getItemId()) {
+                case 0: showDeviceSheet(); break;
+                case 1: beginPairing(); break;
+                case 2: setPcMode(!pcMode); break;
+                case 3: retryIfError.run(); break;
+                case 4: showMoreSettingsDialog(); break;
+                case 5: showHelpDialog(); break;
+                case 6: community.feedback(TAB_NAMES[currentTab], pcMode); break;
+                case 7: community.settings(); break;
+                case 8:
+                    PowerButtonView button = new PowerButtonView(this);
+                    button.setListener(() -> hid.tapConsumer(HidConstants.CONSUMER_POWER));
+                    FrameLayout panel = new FrameLayout(this);
+                    panel.addView(button, new FrameLayout.LayoutParams(dp(88), dp(72), Gravity.CENTER));
+                    new AlertDialog.Builder(this).setTitle("长按 0.6 秒发送电源键")
+                            .setView(panel).setNegativeButton("关闭", null).show();
+                    break;
+            }
+            return true;
+        });
+        menu.show();
     }
 
     private TextView plainText(String text, float sp, int color) {
@@ -391,187 +452,6 @@ public class MainActivity extends Activity {
         return (int) Ui.dp(this, value);
     }
 
-    private void buildCompactChrome() {
-        ChromeBar bar = new ChromeBar(this);
-        bar.setPadding(dp(10), dp(5), dp(10), dp(5));
-        bar.setMinTitleWidthDp(84);
-        chromeBar = bar;
-        chrome.addView(bar, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-
-        powerButton = new PowerButtonView(this);
-        powerButton.setListener(() -> hid.tapConsumer(HidConstants.CONSUMER_POWER));
-        LinearLayout.LayoutParams pLp = new LinearLayout.LayoutParams(Ui.dpi(this, 54), Ui.dpi(this, 44));
-        pLp.setMarginEnd(dp(8));
-        bar.addFixed(powerButton, pLp);
-
-        devicePill = devicePillView(78, 32);
-        devicePill.setOnClickListener(v -> showDeviceSheet());
-        LinearLayout.LayoutParams devLp = new LinearLayout.LayoutParams(Ui.dpi(this, 78), Ui.dpi(this, 32));
-        devLp.setMarginEnd(dp(6));
-        bar.addFixed(devicePill, devLp);
-
-        statusDot = plainText("●", 12, Ui.WARN);
-        bar.addFixed(statusDot, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-
-        statusTitle = plainText("未连接", 14, Ui.TEXT);
-        statusTitle.setSingleLine(true);
-        statusTitle.setEllipsize(TextUtils.TruncateAt.END);
-        statusTitle.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
-        statusTitle.setOnClickListener(v -> retryIfError.run());
-        LinearLayout.LayoutParams tLp = new LinearLayout.LayoutParams(0,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        tLp.leftMargin = dp(7);
-        tLp.rightMargin = dp(8);
-        bar.addFixed(statusTitle, tLp);
-
-        addDevicePills(bar, true);
-
-        for (int i = 0; i < TAB_NAMES.length; i++) {
-            final int index = i;
-            TextView tab = chromePill(TAB_NAMES[i]);
-            tab.setOnClickListener(v -> selectTab(index));
-            tabs[i] = tab;
-            bar.addFixed(tab, chromePillLp(62));
-        }
-
-        swapPill = chromePill("互换");
-        swapPill.setOnClickListener(v -> toggleTwoHandSwap());
-        swapPill.setBackground(Ui.rounded(this, Ui.SURFACE_2, 12));
-        bar.addCollapsible(swapPill, chromePillLp(52), "互换", this::toggleTwoHandSwap);
-
-        // 旋转 is pinned: it is the one action you reach for while holding the phone sideways.
-        rotateButton = chromePill("旋转");
-        rotateButton.setTextColor(Ui.TEXT);
-        rotateButton.setBackground(Ui.rounded(this, Ui.SURFACE_2, 12));
-        rotateButton.setOnClickListener(v -> toggleOrientation());
-        rotateButton.setOnLongClickListener(v -> { resetOrientationToSystem(); return true; });
-        bar.addFixed(rotateButton, chromePillLp(52));
-
-        pairButton = chromePill("配对");
-        pairButton.setTextColor(Ui.TEXT);
-        pairButton.setBackground(Ui.rounded(this, Ui.SURFACE_2, 12));
-        pairButton.setOnClickListener(v -> onPairClicked());
-        bar.addFixed(pairButton, chromePillLp(60));
-    }
-
-    private void buildHeader() {
-        ChromeBar header = new ChromeBar(this);
-        header.setPadding(dp(16), dp(10), dp(16), dp(4));
-        header.setMinTitleWidthDp(96);
-        chromeBar = header;
-        chrome.addView(header, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-
-        powerButton = new PowerButtonView(this);
-        powerButton.setListener(() -> hid.tapConsumer(HidConstants.CONSUMER_POWER));
-        LinearLayout.LayoutParams pLp = new LinearLayout.LayoutParams(Ui.dpi(this, 54), Ui.dpi(this, 48));
-        pLp.setMarginEnd(dp(8));
-        header.addFixed(powerButton, pLp);
-
-        devicePill = devicePillView(78, 36);
-        devicePill.setOnClickListener(v -> showDeviceSheet());
-        LinearLayout.LayoutParams devLp = new LinearLayout.LayoutParams(Ui.dpi(this, 78), Ui.dpi(this, 36));
-        devLp.setMarginEnd(dp(4));
-        header.addFixed(devicePill, devLp);
-
-        statusDot = plainText("●", 13, Ui.WARN);
-        header.addFixed(statusDot, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-
-        LinearLayout texts = new LinearLayout(this);
-        texts.setOrientation(LinearLayout.VERTICAL);
-        texts.setPadding(dp(8), 0, 0, 0);
-        header.addFixed(texts, new LinearLayout.LayoutParams(0,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-
-        statusTitle = plainText("未连接", 16, Ui.TEXT);
-        statusTitle.setGravity(Gravity.START);
-        statusTitle.setSingleLine(true);
-        statusTitle.setEllipsize(TextUtils.TruncateAt.END);
-        statusTitle.setOnClickListener(v -> retryIfError.run());
-        texts.addView(statusTitle, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-
-        statusDetail = plainText("", 12, Ui.TEXT_DIM);
-        statusDetail.setGravity(Gravity.START);
-        statusDetail.setSingleLine(true);
-        statusDetail.setEllipsize(TextUtils.TruncateAt.END);
-        texts.addView(statusDetail, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-
-        addDevicePills(header, false);
-
-        // 「互换」 lives on the tab row in portrait (see buildPortraitTabBar), so this header has
-        // no collapsible child: 「更多」 never appears and the status title keeps its width.
-
-        pairButton = plainText("配对", 13, Ui.TEXT_DIM);
-        pairButton.setPadding(dp(14), dp(8), dp(14), dp(8));
-        pairButton.setBackground(Ui.rounded(this, Ui.SURFACE_2, 12));
-        pairButton.setOnClickListener(v -> onPairClicked());
-        LinearLayout.LayoutParams pairLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        pairLp.setMarginStart(dp(2));
-        header.addFixed(pairButton, pairLp);
-    }
-
-    /**
-     * 「平板 / 电脑」 folded into one pill that shows the current mode; tapping opens a small
-     * menu. Two separate pills cost ~100dp of toolbar for a switch that is set once a session,
-     * and the freed width pays for the bigger 「设备」 button beside it.
-     */
-    private void addDevicePills(ChromeBar bar, boolean compact) {
-        modePill = modePillView(compact ? 12 : 13);
-        modePill.setOnClickListener(this::showModeMenu);
-        int w = compact ? 64 : 62;
-        LinearLayout.LayoutParams lp = compact ? chromePillLp(w)
-                : new LinearLayout.LayoutParams(dp(w), dp(34));
-        if (!compact) {
-            lp.setMarginStart(dp(4));
-            lp.setMarginEnd(dp(4));
-        }
-        bar.addFixed(modePill, lp);
-    }
-
-    /** Icon + label button; the 「设备」 entry, drawn with an accent outline so it reads as primary. */
-    private LinearLayout devicePillView(int widthDp, int heightDp) {
-        LinearLayout pill = new LinearLayout(this);
-        pill.setOrientation(LinearLayout.HORIZONTAL);
-        pill.setGravity(Gravity.CENTER);
-        pill.setBackground(Ui.roundedStroke(this, Ui.SURFACE_2, Ui.ACCENT, 1.4f, heightDp * 0.34f));
-
-        devicePillIcon = new IconView(this, Icons.DEV_PHONE, Ui.ACCENT);
-        int iconSize = Math.round(heightDp * 0.50f);
-        LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(dp(iconSize), dp(iconSize));
-        ilp.rightMargin = dp(5);
-        pill.addView(devicePillIcon, ilp);
-
-        TextView label = plainText("设备", heightDp >= 34 ? 12.5f : 12, Ui.ACCENT);
-        label.setSingleLine(true);
-        pill.addView(label);
-        return pill;
-    }
-
-    /** Collapsed mode switch: 「电脑」 + a chevron, current mode written on the button. */
-    private LinearLayout modePillView(float sp) {
-        LinearLayout pill = new LinearLayout(this);
-        pill.setOrientation(LinearLayout.HORIZONTAL);
-        pill.setGravity(Gravity.CENTER);
-        pill.setBackground(Ui.rounded(this, Ui.SURFACE_2, 12));
-
-        modeLabel = plainText(pcMode ? "电脑" : "平板", sp, Ui.TEXT);
-        modeLabel.setSingleLine(true);
-        Ui.autoSize(modeLabel, sp, 9);
-        pill.addView(modeLabel);
-
-        IconView chevron = new IconView(this, Icons.CHEVRON_DOWN, Ui.TEXT_DIM);
-        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(dp(9), dp(9));
-        clp.leftMargin = dp(3);
-        pill.addView(chevron, clp);
-        return pill;
-    }
-
     private void showModeMenu(View anchor) {
         PopupMenu menu = new PopupMenu(this, anchor);
         menu.getMenu().add(Menu.NONE, 0, 0, "平板（Android）");
@@ -583,70 +463,6 @@ public class MainActivity extends Activity {
         menu.show();
     }
 
-    private void buildPortraitTabBar() {
-        LinearLayout bar = new LinearLayout(this);
-        bar.setOrientation(LinearLayout.HORIZONTAL);
-        bar.setGravity(Gravity.CENTER_VERTICAL);
-        bar.setPadding(dp(6), dp(6), dp(6), dp(8));
-        chrome.addView(bar, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-
-        for (int i = 0; i < TAB_NAMES.length; i++) {
-            final int index = i;
-            TextView cell = portraitCell(TAB_NAMES[i]);
-            cell.setOnClickListener(v -> selectTab(index));
-            tabs[i] = cell;
-            bar.addView(cell, portraitCellLp());
-        }
-        // 双手-page probe: kept on this row instead of the header, so it never eats the title.
-        swapPill = portraitCell("互换");
-        swapPill.setBackground(Ui.rounded(this, Ui.SURFACE_2, 12));
-        swapPill.setOnClickListener(v -> toggleTwoHandSwap());
-        swapPill.setVisibility(View.GONE);
-        LinearLayout.LayoutParams swLp = new LinearLayout.LayoutParams(Ui.dpi(this, 46), Ui.dpi(this, 34));
-        swLp.setMargins(dp(2), 0, dp(2), 0);
-        bar.addView(swapPill, swLp);
-
-        // 旋转 sits on this row now that the 单手 entry is gone: same reach, always visible.
-        rotateButton = portraitCell("旋转");
-        rotateButton.setTextColor(Ui.TEXT);
-        rotateButton.setBackground(Ui.rounded(this, Ui.SURFACE_2, 12));
-        rotateButton.setOnClickListener(v -> toggleOrientation());
-        rotateButton.setOnLongClickListener(v -> { resetOrientationToSystem(); return true; });
-        LinearLayout.LayoutParams rLp = new LinearLayout.LayoutParams(Ui.dpi(this, 52), Ui.dpi(this, 34));
-        rLp.setMargins(dp(4), 0, dp(2), 0);
-        bar.addView(rotateButton, rLp);
-    }
-
-    private TextView chromePill(String label) {
-        TextView tv = plainText(label, 13, Ui.TEXT_DIM);
-        tv.setSingleLine(true);
-        Ui.autoSize(tv, 13, 9);
-        return tv;
-    }
-
-    private LinearLayout.LayoutParams chromePillLp(int widthDp) {
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(Ui.dpi(this, widthDp), Ui.dpi(this, 34));
-        lp.setMargins(dp(2), 0, dp(2), 0);
-        return lp;
-    }
-
-    private TextView portraitCell(String label) {
-        TextView tv = plainText(label, 13, Ui.TEXT_DIM);
-        tv.setSingleLine(true);
-        tv.setGravity(Gravity.CENTER);
-        Ui.autoSize(tv, 13, 9);
-        return tv;
-    }
-
-    private LinearLayout.LayoutParams portraitCellLp() {
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        lp.setMargins(dp(2), 0, dp(2), 0);
-        lp.height = Ui.dpi(this, 38);
-        return lp;
-    }
-
     private void buildContent() {
         if (contentFrame == null) return;
         splitColumn = null;
@@ -656,6 +472,7 @@ public class MainActivity extends Activity {
         touchDock = null;
         mediaDock = null;
         keyboardView = new KeyboardView(this, hid);
+        keyboardView.setPanelBackground(Ui.KEYBOARD);
         keyboardView.setLayout(prefs.getInt("kb_layout", KeyboardView.LAYOUT_PHONE));
         keyboardView.setListener(layout -> {
             prefs.edit().putInt("kb_layout", layout).apply();
@@ -687,6 +504,7 @@ public class MainActivity extends Activity {
         // v0.43.0: 全屏手柄 = 收起顶栏 / 页签 / 底栏，锁横屏，进沉浸式；退出时全部还原。
         gamepadView.setFullscreenListener(full -> {
             gamepadFullscreen = full;
+            refreshChrome();
             if (chrome != null) chrome.setVisibility(full ? View.GONE : View.VISIBLE);
             if (footer != null) footer.setVisibility(View.GONE);
             if (full) {
@@ -761,7 +579,7 @@ public class MainActivity extends Activity {
     private View buildPortraitKeyboardPage() {
         splitColumn = new LinearLayout(this);
         splitColumn.setOrientation(LinearLayout.VERTICAL);
-        splitColumn.setBackgroundColor(Ui.BG);
+
 
         splitPadView = new ControlPadView(this, hid, true, true);
         splitColumn.addView(splitPadView, new LinearLayout.LayoutParams(
@@ -793,7 +611,7 @@ public class MainActivity extends Activity {
         FrameLayout keyboardCard = new FrameLayout(this);
         keyboardCard.setBackground(Ui.roundedTop(this, Ui.SURFACE, 22));
         keyboardCard.setClipToOutline(true);
-        keyboardView.setPanelBackground(Ui.SURFACE);
+        keyboardView.setPanelBackground(Ui.KEYBOARD);
         keyboardCard.addView(keyboardView, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         splitKeyboardCard = keyboardCard;
@@ -804,7 +622,7 @@ public class MainActivity extends Activity {
     }
 
     private int splitHandleHeightPx() {
-        return Ui.dpi(this, 30);
+        return Math.round(48 * getResources().getDisplayMetrics().density);
     }
 
     /**
@@ -816,21 +634,8 @@ public class MainActivity extends Activity {
         page.share = Math.max(page.min, Math.min(page.max, prefs.getFloat(page.key, page.def)));
         page.column = new LinearLayout(this);
         page.column.setOrientation(LinearLayout.VERTICAL);
-        page.column.setBackgroundColor(Ui.BG);
 
         FrameLayout blankFrame = new FrameLayout(this);
-        page.hint = new TextView(this);
-        page.hint.setText("上方留空 · 拖动下方分隔条调整功能区高度\n（功能区贴着屏幕底部，方便拇指操作）");
-        page.hint.setTextColor(Ui.TEXT_DIM);
-        page.hint.setTextSize(13);
-        page.hint.setGravity(Gravity.CENTER);
-        page.hint.setLineSpacing(dp(3), 1f);
-        FrameLayout.LayoutParams hintLp = new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        hintLp.gravity = Gravity.CENTER;
-        blankFrame.addView(page.hint, hintLp);
-        blankFrame.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) ->
-                page.hint.setVisibility((b - t) >= dp(70) ? View.VISIBLE : View.INVISIBLE));
         page.blank = blankFrame;
         page.column.addView(blankFrame, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f - page.share));
@@ -862,6 +667,11 @@ public class MainActivity extends Activity {
         FrameLayout panel = new FrameLayout(this);
         panel.addView(content, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        // Keep six media rows or five pad bands reachable on short screens.
+        // Re-evaluate on size changes without overwriting the user's saved preference.
+        page.column.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, priorRight, ob) -> {
+            if (b - t != ob - ot) applyDockShare(page, page.share);
+        });
         page.panel = panel;
         page.column.addView(panel, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, page.share));
@@ -881,7 +691,10 @@ public class MainActivity extends Activity {
 
     /** Applies the docked-panel share (percent of the content area) to the layout. */
     private void applyDockShare(DockPage page, float share) {
-        share = Math.max(page.min, Math.min(page.max, share));
+        float available = page.column.getHeight() - splitHandleHeightPx();
+        float required = (page == mediaDock ? 288 : 240) * getResources().getDisplayMetrics().density;
+        float min = available > 0 ? Math.max(page.min, required / available) : page.min;
+        share = Math.min(page.max, Math.max(min, share));
         page.share = share;
         if (page.blank != null) {
             LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) page.blank.getLayoutParams();
@@ -909,7 +722,6 @@ public class MainActivity extends Activity {
         float share;
         LinearLayout column;
         View blank;
-        TextView hint;
         SplitHandleView handle;
         View panel;
 
@@ -1102,6 +914,7 @@ public class MainActivity extends Activity {
 
     private void selectTab(int index) {
         if (index < 0 || index >= TAB_NAMES.length) return;
+        boolean changed = currentTab != index;
         currentTab = index;
         oneHandMode = false;
         thumbMode = false;
@@ -1109,6 +922,11 @@ public class MainActivity extends Activity {
         setOverlay(OVERLAY_NONE);
         applyModeVisibility();
         refreshChrome();
+        if (changed && !PointerSettings.fast() && android.animation.ValueAnimator.areAnimatorsEnabled()) {
+            View page = pages[index];
+            page.setAlpha(.78f);
+            page.animate().alpha(1f).setDuration(130).start();
+        }
     }
 
     private void toggleOneHand() {
@@ -1206,37 +1024,21 @@ public class MainActivity extends Activity {
             if (tab == null) continue;
             boolean selected = !oneHandMode && i == currentTab;
             tab.setTextColor(selected ? Ui.TEXT : Ui.TEXT_DIM);
-            tab.setBackground(selected ? Ui.rounded(this, Ui.SURFACE_2, 12) : null);
+            tab.setSelected(selected);
+            tab.setBackground(selected ? Ui.rounded(this, Ui.modeColor(i), 16) : null);
             tab.setVisibility(oneHandMode ? View.GONE : View.VISIBLE);
         }
-        if (modeLabel != null) modeLabel.setText(pcMode ? "电脑" : "平板");
-        updateDevicePill();
-        if (pairButton != null) {
-            pairButton.setText(hid.isConnected() ? "帮助" : "配对");
-            if (!landscape) pairButton.setVisibility(View.VISIBLE);
-        }
+
+        if (modePanel != null) modePanel.select(currentTab, gamepadFullscreen);
+        else if (contentFrame != null) contentFrame.setBackgroundColor(Ui.modeColor(currentTab));
         refreshSwapPill();
         // Immersive gamepad hides the whole bar; keep it hidden after an orientation rebuild too.
         if (chrome != null) chrome.setVisibility(gamepadFullscreen ? View.GONE : View.VISIBLE);
         if (footer != null && gamepadFullscreen) footer.setVisibility(View.GONE);
     }
 
-    /** The 「设备」 button mirrors where the keys go: phone/tablet icon or a monitor. */
-    private void updateDevicePill() {
-        if (devicePillIcon == null || hid == null) return;
-        int type = 1;
-        try {
-            BluetoothDevice host = hid.currentHost();
-            if (host != null) type = HidManager.hostTypeOf(host);
-        } catch (RuntimeException ignored) {
-        }
-        devicePillIcon.setIcon(type == 2 ? Icons.DEV_PC
-                : (type == 3 ? Icons.DEV_TV : Icons.DEV_PHONE));
-    }
-
     private void applyStatus() {
         if (hid == null) return;
-        updateDevicePill();
         int state = hid.getState();
         String title = hid.getStatusTitle();
         String detail = hid.getStatusDetail();
@@ -1247,19 +1049,9 @@ public class MainActivity extends Activity {
         else color = Ui.TEXT_DIM;
         if (statusDot != null) statusDot.setTextColor(color);
         if (statusTitle != null) {
-            String text = title == null ? "" : title;
-            // Landscape chrome is tight (tabs + 平板/电脑 + 旋转/帮助): the detail line is hidden there,
-            // so show the device name only — the colored dot already tells 已连接/等待.
-            if (landscape && detail != null && !detail.isEmpty()) text = detail;
-            statusTitle.setText(text);
-        }
-        if (statusDetail != null) {
-            String mode = pcMode ? "电脑模式" : "平板模式";
-            String text = detail == null ? "" : detail;
-            if (text.isEmpty()) text = mode;
-            else if (landscape) text = text + " · " + mode;
-            statusDetail.setText(text);
-            statusDetail.setVisibility(View.VISIBLE);
+            String text = hid.isConnected() && !TextUtils.isEmpty(detail) ? detail : title;
+            statusTitle.setText((TextUtils.isEmpty(text) ? "配对" : text) + "  ›");
+            statusTitle.setContentDescription(title + " " + detail + (pcMode ? " 电脑模式" : " 平板模式"));
         }
         refreshChrome();
     }
@@ -1317,9 +1109,10 @@ public class MainActivity extends Activity {
         }
     }
 
-    private void onPairClicked() {
-        if (hid.isConnected()) {
-            showHelpDialog();
+    private void beginPairing() {
+        if (Build.VERSION.SDK_INT >= 31 && checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT)
+                != PackageManager.PERMISSION_GRANTED) {
+            ensurePermission();
             return;
         }
         try {
@@ -1356,36 +1149,14 @@ public class MainActivity extends Activity {
     private void showHelpDialog() {
         new AlertDialog.Builder(this)
                 .setTitle("使用说明")
-                .setMessage((pcMode
-                        ? "电脑模式：这套键发给 Windows 电脑 —— Win 键、Win+D、Alt+Tab、Win+Shift+S 截屏、Win+L 锁屏；常用键卡换成 任务视图 / 锁屏 / 媒体键。电脑不用装任何软件，Windows 10 / 11 自带蓝牙 HID 键盘驱动。顶栏那个写着「电脑」的按钮点开可以随时切回平板。\n\n"
-                        : "平板模式：这套键发给 Android 平板 / 手机。顶栏那个写着「平板」的按钮（右边带 ⌄）点开可以切到电脑模式，用来控制 Windows 电脑。\n\n")
-                        + "键盘：字母、数字和符号直接发到平板。键盘顶部有一行大工具栏：左边「切换布局」在手机布局和电脑布局之间来回切（会记住上次的选择），右边「触控板」键弹出触控板浮层（大触控区 + 右侧 ↑↓ 滚动 + 底部 返回/主页/后台），不用切页面就能移动指针和点击。\n\n"
-                        + "手机布局：和普通手机键盘一样（数字行 1-0、qwerty、Shift / ⌫、Space / Enter），左下「符号」进入符号页，符号页左下「ABC」返回字母；数字行也可以用来选中文输入法的候选词。\n\n"
-                        + "电脑布局：顶部一排快捷键 Ctrl+C / Ctrl+V / Ctrl+X / Ctrl+A / Alt+Tab，下面带 Tab、方向键和 Ctrl / Alt / Win，适合敲命令、远程桌面和组合键。\n\n"
-                + "按键容差（v0.41.0）：手指落在两颗键中间的缝隙里也能点中（9 dp 内自动找最近的键），按住时手指轻微抖动不会把这一下取消；快按连点现在每一下都会真的发出去（v0.41.0 之前偶发「点了没反应」）。\n\n"
-                + "手机九键（v0.42.0）：「切换布局」按钮现在循环三档 —— 手机布局（26 键）→ 手机九键（3×4 宫格）→ 电脑布局，选过的档位会记住。九键里点一下数字格（2 abc / 3 def …），上面会弹出这格的所有字母，手指往右滑到你要的那个、抬手就发出去（不滑就是第一个字母）；数字格按住不放会直接发这一格对应的数字，所以打数字不用切页。九键发出去的仍然是普通字母键码，拼音转汉字还是由平板自己的输入法完成。\n\n"
-                        + "指针灵敏度：触控板页触控卡片左上角的「灵敏度 1.0x」胶囊可以打开设置——指针速度 0.4x–2.5x（1.0x 就是以前的手感）、加速度（快扫自动加速）、滚轮速度（一次滑动滚几行）、上下键按住滚动（慢 = 一格一格挪）、滚轮条灵敏度与抬手惯性；改完对触控板页、触控板浮层、手柄页触控区同时生效，并且会记住。\n\n"
-                        + "触控板手势（v0.39.0）：单指点击=左键，双指点击=右键，双指上下滑=滚动（甩一下还会惯性继续滑）；刚点完再按住就能拖着走（点按拖动），松手后左键还按着、下次点击才放下（拖拽锁定，选文字和拖文件很好用）；手指推到触控区边缘会继续加速（边缘续推）；手掌贴屏幕不会乱跳（误触抑制）。平板模式下：双指右滑=返回，三指下滑=主页，三指上滑 / 左右滑=多任务。电脑模式下：双指横滑=横向滚动，双指右滑=后退、左滑=前进，三指上=任务视图、下=显示桌面、左右=切窗口，四指左右=切换虚拟桌面，捏合=Ctrl+滚轮缩放。每一项都在「帮助 → 更多设置 → 触控板手势」里单独开关，触控区左上角还有一颗「手势 开 / 关」胶囊可以一键全关。\n\n"
-                        + "触控板：单指滑动移动指针，单指点击=左键，双指点击=右键，双指上下滑=滚动；右侧是一条 macOS 风格的滚动条（磨砂胶囊轨道 + 一根 30 dp 白滑块带三条细纹 + 上下小箭头）：点一下箭头或轨道空白就滚一格（滑块留在中间不动），按住不动连续慢滚；只有手指按在那根白滑块上才是「抓住」，不抬手上下拖就是跟手的鼠标滚轮，滑块会跟着手指走、变白变大。v0.43.0 修正：**箭头永远优先**（点在箭头里一定发滚轮、箭头会亮，不会再被滑块抢走），滑块命中区收窄、滑块放大到 34×78 dp，**只点一下滑块也会滚一格**，在条上按住后竖滑超过 6 dp 就直接转成拖动（在指针灵敏度里能调条子灵敏度 / 抬手惯性 / 顺滑度 / 震动）；左侧「数字」弹出数字键盘（输入密码），「键盘」弹出简易手机键盘（带数字行，数字也可用来选输入法的候选词），「菜单」等于平板菜单键。底部那一排是三颗键：返回 / 主页 / 后台（中键已经删掉——平板根本不认鼠标中键）。\n\n"
-                        + "媒体页：从上到下是「触控板」快键、媒体卡和常用键卡。第一排三个大方键：⏮ / 播放暂停 ⏯ / ⏭；第二排两个长条：−10s / ＋10s，发的是方向键 ← / →，点一次快退或快进 10 秒，按住连续快退 / 快进（长按约 0.4 秒后每 0.1 秒发一次）。\n\n"
-                        + "常用键卡是 2 行 × 5 列的圆形大键：第一排 音量+ / 音量− / 静音 / 截屏 / 多任务，第二排 亮度− / 亮度+ / 返回 / 主页 / 菜单。截屏发的是蓝牙键盘的 PrintScreen 键，Android 会直接截屏；多任务发 Alt+Tab（系统「切换应用」快捷键）。\n\n"
-                        + "「帮助 → 更多设置」里可以调：指针点击方式（抬手点击 / 按下即点）、指针上报节奏、触控板手势（开关与详细设置）、长按拖拽阈值（250 / 350 / 450 ms）、极速模式（少震动、移动中不重绘，更跟手）、界面大小，以及指针延迟测量。\n\n"
-                        + "手柄：左上的「移动盘」按钮打开设置，里有三个段：「布局」可选 浮键 / 皮肤；「移动盘类型」按键 / 圆盘 / 摇杆；「移动盘大小」「按键大小」两个 60%–150% 滑块（只缩放按键本身）。浮键＝现在这套：左下方向盘、右下 X/Y/A/B、两侧中段 L1/R1、菜单键在顶部条；皮肤＝整机手柄外观：圆角机身 + 十字键圆环 + ABXY 圆环 + LB/LT/RB/RT + 左右 L/R 模拟摇杆（摇杆是 4 个轴，换新版后平板要「忘记设备→重新配对」一次才会识别）+ 居中的 SELECT/START。自定义位置：在设置里点「编辑布局·拖动按键改位置」，或者在手柄页空白处按住 3 秒，进入编辑模式后每个键出现蓝虚线框，单指拖动即可挪位置，松手自动保存；顶部有「重置 / 完成」，横屏和竖屏各存一套。「触控」小键一键切换 关 / 中间 / 全屏：中间＝页面正中一块看得见边界的触控板；全屏＝除按键外整片空白都能触控。触控板手势和「触控板」页一致：单指移动、轻点＝左键、双指点击＝右键、双指上下滑＝滚动；「只移动」档位下只移指针不点击。浮键布局下也有一行四个肩键：L1 / LT（左）与 RT / R1（右），皮肤布局则是 LB/LT/RB/RT；如果老游戏只认 L1/R1、不认 LT/RT，可以在「帮助 → 更多设置 → 手柄 LT / RT 兼容」打开，让 LT/RT 同时发 L1/R1。移动盘类型选「摇杆」时，整块圆盘都能按、摇杆头跟手，推的是左摇杆 X/Y 模拟轴；只有当游戏只认方向键时才把「摇杆同时发方向键」打开（打开后左上斜向会退化成左）。\n\n"
-                        + "按键映射：手柄设置里点「按键映射 · 每个键改成别的功能」，列出的 14 个键（方向键、A/B/X/Y、L1/R1/LT/RT、SELECT/START）都能改成别的东西——点一行，再从「不发送 / 手柄按键 / 方向键 / 键盘键 / 鼠标左中右 / 媒体键」里挑一个目标。某个游戏不认手柄的某个键时最有用：把那个键改成「键盘 空格」或「鼠标 左键」，游戏里立刻就能用。三套配置（配置 1/2/3）可以给不同游戏，切换立即生效并记住；「恢复默认」只重置当前这套。下面的「面键布局」Xbox / PS / Switch 只换按键上印的字和 A/B、X/Y 的位置（Switch 习惯把 A 和 B、X 和 Y 对调），跟映射改的「实际发什么」互不冲突。\n\n"
-                        + "手柄页新东西（v0.43.0）：①「十字功能键」——手柄设置里默认开着，是额外 4 个键，按 Xbox 的样子摆成一个小十字，默认发方向 ↑↓←→，可以左手拇指控方向、右手拇指按 ABXY；它们也能在「按键映射」里改成任意功能，还能在「编辑布局」里整组拖动换位置，不想要就关掉。②「全屏」——工具行点「全屏」，顶栏、页签、状态栏、底栏全收起、自动锁横屏，整屏只有手柄；退出方式是点空白处，或点右上角「退出全屏」角标。全屏状态不记忆，进页面永远是普通模式。\n\n"
-                        + "手柄页触控板浮层：右上角的「触控板」小键点一下，右侧浮出一块触控板浮层（单指移动、轻点＝左键、双指点击＝右键、双指滑＝滚动），右下角竖排是 返回 / 主页 / 后台。点浮层外面的任何地方就会收起，左半屏的方向盘和 ABXY 照样能按；再点一次「触控板」收起。浮层左上角有个「⇔」把手：按住约 0.3 秒后左右拖动可以挪动整块浮层的位置，松手就记住，下次打开还在那儿。\n\n"
-                        + "手柄 Xbox 机身（v0.44.0，横屏专用）：「手柄设置 → 布局」现在有 浮键 / 皮肤 / Xbox 三档。选 Xbox 且手机横屏时，会画出一整个手柄机身 —— 左摇杆偏上、连体十字键在它右下、ABXY 偏上（保留 Xbox 原色 绿红蓝黄）、右摇杆在 ABXY 左下，LT/RT 在机身上沿外侧、L1/R1 贴肩，中间是 Xbox 球标和 SELECT/START。竖屏会自动按「皮肤」排布，因为竖屏放不下机身比例；所有键位、映射、大小调节都和原来一致。\n\n"
-                + "电脑上玩只认 Xbox 手柄的游戏（奥日、大多数 3A）：Windows 只把手机当「通用 HID 游戏控制器」（DirectInput），而这类游戏只列 XInput 设备，所以游戏里根本找不到这个手柄——不是按键没发出去，是两套协议不同，蓝牙 HID 没法伪装成 Xbox 手柄。用 Steam 中转就行：Steam → 设置 → 控制器 → 打开「通用手柄配置支持」，在「通用手柄 → 测试设备」里按几下手机上的键确认 Steam 收到了；进游戏前右键游戏 → 属性 → 控制器 →「启用 Steam 输入」，Steam 会把它虚拟成 Xbox 手柄。非 Steam 游戏先「添加非 Steam 游戏到我的库」，同样有效；手边有真 Xbox 手柄时，玩奥日这类游戏直接用真手柄最省事。\n\n"
-                        + "双手模式：左边是触控板，右边是按键板（从上到下：音量、媒体、返回 / 主页 / 后台、数字 / 键盘），左右手各管一半。双手页顶部有「互换」键：点一下把触控区和按键区对调（横屏左右对调，竖屏上下对调），方便左右手习惯不同的人；互换状态会记住。\n\n"
-                        + "设备：顶栏左边那个带图标的「设备」按钮，列出所有配对过的主机（平板 / 电脑 / 电视），点一下就能切换，不用重新配对，也不用再取消配对。旁边写着当前模式的按钮（「平板 ⌄」/「电脑 ⌄」）点开可以在平板模式和电脑模式之间切换；「更多设置」里还有「设备抢连守护」，切到电脑后如果平板又把手机抢回去，2 秒内会自动切回来。\n\n"
-                        + "竖屏：键盘页上半部分是触控区、下半部分是贴底的键盘（按键大小和普通手机键盘接近）；中间的分隔条可以上下拖动调整两区比例（拖到 48% / 58% / 62% 附近会吸附，双击分隔条恢复默认 58/42）。触控板页和媒体页的功能区也贴着屏幕底部，顶部分隔条可以拖动调整功能区高度（上方留空方便拇指操作，双击分隔条恢复默认：触控板页 80% / 媒体页 78%）；媒体页顶部还有「触控板」键，可以直接弹出触控板浮层；媒体条下面还有 4 个药丸：「亮度 − / 亮度 ＋」（调屏幕亮度）、「−10s / ＋10s」（快退/快进 10 秒），横屏时它们会变成左右各竖排两枚。亮度键走蓝牙 HID 的 Consumer 用法（usage），部分平板（iQOO / vivo）会直接忽略这个 usage，App 这边绕不过去。数字键盘 / 键盘 / 触控板的浮层都从屏幕底部弹出。\n\n"
-                        + "横屏会自动切换紧凑工具栏和全屏显示。「旋转」键一直露在外面（竖屏在页签那一行的最右边，横屏在顶栏右侧），点一下手动切换横竖屏（切过去后会一直保持，直到再点一次；长按「旋转」恢复跟随系统自动旋转）；同一栏最左边的电源键要按住 0.6 秒才发送，避免误触。\n\n"
-                        + "界面大小：「自动」会按屏幕宽度和系统字体大小自动适配，换手机或平板不用重新设置；如果按钮文字被截断或界面太挤，可以点下面的「界面大小」选「小」或「标准」。顶部一栏放不下时，右侧会出现「更多」按钮，互换 / 帮助这些次要按钮会按屏幕宽度自动收进菜单；「设备」和「旋转」始终露在外面。\n\n"
-                        + (pcMode
-                        ? "中文输入：蓝牙只发按键编号，中文请用电脑自己的输入法（微软拼音等），手机这边专注当键盘、触控板和手柄。\n\n"
-                        : "中文输入：蓝牙键盘只能发送字母和按键，中文请用平板自己的输入法（手机这边专注当键盘、触控板和手柄）。\n\n")
-                        + "配对：点右上角「配对」让手机可被发现，然后在平板上搜索并配对。\n\n"
-                        + "如果平板上所有按键都突然没反应（App 更新后常见）：平板会缓存旧的蓝牙 HID 描述。请到平板 设置 → 蓝牙，找到本机设备 → 点右侧详情 →「取消配对 / 忘记设备」，然后回到 App 点「配对」重新配一次，之后所有功能恢复。")
+                .setMessage((pcMode ? "电脑模式 · Windows" : "平板模式 · Android")
+                        + "\n\n连接设备\n点顶栏设备名管理连接，长按也可打开设备列表。右上角 ••• 可配对、切换模式、调整设置和查看更新。旋转图标长按恢复自动旋转。"
+                        + "\n\n键盘\n工具栏可切换 26 键、九键和电脑布局。九键点按选字母，长按发数字。中文转换由对方输入法完成。"
+                        + "\n\n触控板\n单指移动或点击，双指滚动或点按右键。顶部依次为数字、键盘、菜单、手势和灵敏度。右侧点按滚一格，按住箭头连滚，拖滑块滚动。"
+                        + "\n\n媒体\n中间播放或暂停，两侧切换曲目。快退和快进发送方向键，步长由播放器决定。音量中间点按静音。部分平板不支持亮度键。"
+                        + "\n\n手柄\n可改布局、映射和按键大小。Xbox 机身仅横屏显示，全屏可从右上角退出。"
+                        + "\n\n双手\n点顶栏互换触控区与按键区。竖屏键盘、触控板、媒体页都能拖动短横条调整比例，双击恢复默认。"
+                        + "\n\n连接异常\n先检查蓝牙权限和连接目标。点错误状态重试，确认没有其他蓝牙键盘应用占用 HID。仍无响应时可在对方设备上忘记手机再配对。")
                 .setPositiveButton("知道了", null)
                 .setNeutralButton("更多设置", (dialog, which) -> showMoreSettingsDialog())
                 .show();
@@ -1848,7 +1619,7 @@ public class MainActivity extends Activity {
         pair.setBackground(Ui.rounded(this, Ui.SURFACE_2, 12));
         pair.setOnClickListener(v -> {
             dialog.dismiss();
-            showPairingDialog();
+            beginPairing();
         });
         actions.addView(pair, new LinearLayout.LayoutParams(0, dp(38), 1f));
 
@@ -1944,9 +1715,17 @@ public class MainActivity extends Activity {
     }
 
     private void maybeShowFirstRunHelp() {
-        if (prefs.getBoolean("help_shown", false)) return;
+        if (prefs.getBoolean("help_shown", false) || getIntent().hasExtra("community")) return;
         prefs.edit().putBoolean("help_shown", true).apply();
-        if (statusTitle != null) statusTitle.postDelayed(this::showHelpDialog, 800);
+        showWelcome();
+    }
+
+    private void showWelcome() {
+        new AlertDialog.Builder(this).setTitle("用手机控制哪台设备？")
+                .setMessage("对方无需安装应用。请先打开蓝牙，再选择设备类型开始配对。连接后在触控板轻划，试试移动光标。")
+                .setPositiveButton("平板", (d, i) -> { setPcMode(false); selectTab(TAB_TOUCHPAD); beginPairing(); })
+                .setNeutralButton("电脑", (d, i) -> { setPcMode(true); selectTab(TAB_TOUCHPAD); beginPairing(); })
+                .setNegativeButton("先体验", null).show();
     }
 
     /**
@@ -2141,6 +1920,15 @@ public class MainActivity extends Activity {
             setOverlay(OVERLAY_NONE);
         }
         if (intent.hasExtra("pair_dialog")) showPairingDialog();
+        if (intent.hasExtra("community")) {
+            int page = intent.getIntExtra("community", 0);
+            new Handler(Looper.getMainLooper()).postDelayed(() -> {
+                if (isDestroyed() || isFinishing()) return;
+                if (page == 1) showWelcome();
+                if (page == 2) community.feedback(TAB_NAMES[currentTab], pcMode);
+                if (page == 3) community.settings();
+            }, 900);
+        }
         if (intent.hasExtra("help")) showHelpDialog();
         if (intent.getIntExtra("uisizedlg", 0) == 1) contentFrame.post(this::showUiSizeDialog);
         if (intent.getIntExtra("ptrlat", 0) == 1) contentFrame.post(this::showPointerLatency);
@@ -2161,15 +1949,14 @@ public class MainActivity extends Activity {
         }
         // Debug/test hook: open the collapsed 平板/电脑 menu so it can be screenshotted.
         if (intent.getIntExtra("modemenu", 0) == 1) {
-            getWindow().getDecorView().postDelayed(() -> {
-                if (modePill != null) showModeMenu(modePill);
+            new Handler(Looper.getMainLooper()).postDelayed(() -> {
+                if (!isFinishing() && !isDestroyed()) showModeMenu(more);
             }, 900);
         }
-        // Debug/test hook: open the adaptive-toolbar overflow menu so it can be screenshotted.
+        // Show the same menu as a tap on the header ellipsis.
         if (intent.getIntExtra("moremenu", 0) == 1) {
-            // The decor view survives recreation, so the callback survives an orientation change.
-            getWindow().getDecorView().postDelayed(() -> {
-                if (chromeBar != null) chromeBar.showMoreMenuForDebug();
+            new Handler(Looper.getMainLooper()).postDelayed(() -> {
+                if (!isFinishing() && !isDestroyed()) showActions(more);
             }, 700);
         }
         // Debug/test hook: movement pad type / size, and the settings dialog screenshot.
@@ -2540,6 +2327,9 @@ public class MainActivity extends Activity {
                 controller.setSystemBarsBehavior(
                         WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
             } else {
+                int light = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+                        | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+                controller.setSystemBarsAppearance(light, light);
                 controller.show(WindowInsets.Type.statusBars() | WindowInsets.Type.navigationBars());
             }
         } else {
@@ -2551,7 +2341,7 @@ public class MainActivity extends Activity {
                         | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
                         | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
             } else {
-                decor.setSystemUiVisibility(View.SYSTEM_UI_FLAG_VISIBLE);
+                decor.setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
             }
         }
     }

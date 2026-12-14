@@ -33,6 +33,9 @@ public final class Icons {
     public static final int DEV_TV = 22;
     public static final int CHEVRON_DOWN = 23;
 
+    public static final int KEYS = 24, PAD = 25, PLAY = 26, GAME = 27, HANDS = 28;
+    public static final int ROTATE = 29, SETTINGS = 30, SPEAKER = 31, SUN = 32;
+
     /** Draws one icon centered inside the given box, using the paint's color. */
     public static void draw(Canvas canvas, int icon, RectF box, Paint fillPaint) {
         float s = Math.min(box.width(), box.height()) * 0.66f;
@@ -46,6 +49,10 @@ public final class Icons {
         stroke.setStrokeJoin(Paint.Join.ROUND);
 
         switch (icon) {
+            case KEYS: case PAD: case PLAY: case GAME: case HANDS:
+            case ROTATE: case SETTINGS: case SPEAKER: case SUN:
+                drawSymbol(canvas, icon, cx, cy, s, fillPaint, stroke, path);
+                break;
             case PREV: {
                 path.moveTo(cx + 0.40f * s, cy - 0.38f * s);
                 path.lineTo(cx + 0.40f * s, cy + 0.38f * s);
@@ -252,5 +259,70 @@ public final class Icons {
         p.lineTo(cx - 0.28f * s, cy + 0.17f * s);
         p.lineTo(cx - 0.46f * s, cy + 0.17f * s);
         p.close();
+    }
+
+    private static void drawSymbol(Canvas c, int icon, float x, float y, float size,
+            Paint ink, Paint line, Path p) {
+        c.save();
+        c.translate(x, y);
+        c.scale(size / 24, size / 24);
+        line.setStrokeWidth(2);
+        switch (icon) {
+            case KEYS:
+                c.drawRoundRect(-12,-8,12,8,3,3,line);
+                for (int i=-8;i<=8;i+=4) for (int k=-4;k<=0;k+=4) c.drawCircle(i,k,1,ink);
+                c.drawLine(-5,4,5,4,line);
+                break;
+            case PAD:
+                c.drawRoundRect(-12,-9,12,9,3,3,line);
+                p.moveTo(-4,-5); p.lineTo(6,0); p.lineTo(1,1); p.lineTo(0,6);
+                p.close(); c.drawPath(p,ink);
+                break;
+            case PLAY:
+                p.moveTo(-7,-10); p.lineTo(10,0); p.lineTo(-7,10); p.close();
+                c.drawPath(p,ink); c.drawPath(p,line);
+                break;
+            case GAME:
+                p.moveTo(-6,-8); p.lineTo(6,-8);
+                p.cubicTo(12,-8,16,13,8,9); p.lineTo(4,5); p.lineTo(-4,5);
+                p.lineTo(-8,9); p.cubicTo(-16,13,-12,-8,-6,-8);
+                c.drawPath(p,ink);
+                line.setColor(Ui.BG);
+                c.drawLine(-8,-1,-3,-1,line); c.drawLine(-5.5f,-3.5f,-5.5f,1.5f,line);
+                c.drawPoint(4,0,line); c.drawPoint(8,-3,line);
+                break;
+            case HANDS:
+                for (int side=0;side<2;side++) {
+                    c.save(); c.translate(-7,0); c.rotate(15);
+                    c.drawRoundRect(-5,0,5,11,5,5,ink);
+                    for (int i=0;i<4;i++) c.drawLine(-4+i*2.7f,4,-4+i*2.7f,-10+Math.abs(i-1)*2,line);
+                    c.drawLine(3,5,6,-1,line);
+                    c.restore(); c.scale(-1,1);
+                }
+                break;
+            case ROTATE:
+                c.drawRoundRect(-10,-6,10,6,2,2,line);
+                c.drawArc(-9,-11,9,11,212,75,false,line);
+                c.drawArc(-9,-11,9,11,32,75,false,line);
+                for (int i=0;i<2;i++) {
+                    c.drawLine(3,-10,0,-13,line); c.drawLine(3,-10,-1,-8,line); c.rotate(180);
+                }
+                break;
+            case SETTINGS:
+            case SUN:
+                c.drawCircle(0,0,icon == SUN ? 5 : 7,line);
+                if (icon == SETTINGS) c.drawCircle(0,0,2.5f,line);
+                for (int i=0;i<8;i++) {
+                    c.drawLine(0,icon == SUN ? 8 : 7,0,10,line); c.rotate(45);
+                }
+                break;
+            case SPEAKER:
+                p.moveTo(-10,-4); p.lineTo(-6,-4); p.lineTo(0,-9); p.lineTo(0,9);
+                p.lineTo(-6,4); p.lineTo(-10,4); p.close(); c.drawPath(p,ink);
+                c.drawArc(0,-5,10,5,-50,100,false,line);
+                c.drawArc(-5,-10,15,10,-48,96,false,line);
+                break;
+        }
+        c.restore();
     }
 }

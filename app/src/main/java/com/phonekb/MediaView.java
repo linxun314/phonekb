@@ -13,19 +13,7 @@ import android.view.View;
 import java.util.HashMap;
 import java.util.Map;
 
-/**
- * Media page: a media card (previous / play-pause / next on top, -10s / +10s wide keys below)
- * over a 2 x 5 grid of round function keys
- * (volume+ volume- mute screenshot recents / brightness- brightness+ back home menu).
- *
- * The -10s / +10s keys send the same seek action as before (previous/next track, or the arrow
- * keys, depending on the "media skip" preference) and repeat every {@link #LONG_REPEAT_MS} ms
- * while held. Previous / next repeat too, so holding them scrubs through tracks.
- *
- * Rewind / fast-forward consumer usages were dropped: no player on the tablet maps them
- * (getevent proved the reports arrive, Douyin and Bilibili just ignore them), while the
- * prev/next seek step works everywhere.
- */
+/** Media transport, two rockers and a system row. Seek remains a keyboard arrow. */
 public class MediaView extends View {
 
     private static final int LONG_REPEAT_MS = 100;
@@ -61,24 +49,20 @@ public class MediaView extends View {
     }
 
     private final HidManager hid;
-    private final Paint cardPaint = Ui.fill(Ui.SURFACE);
-    private final Paint keyPaint = Ui.fill(Ui.SURFACE_2);
-    private final Paint pressPaint = Ui.fill(Ui.KEY_PRESSED);
-    private final Paint iconPaint = Ui.fill(Ui.TEXT);
-    private final Paint iconDimPaint = Ui.fill(Ui.TEXT_DIM);
-    private final Paint labelPaint;
-    private final Paint labelDimPaint;
-    private final float labelSize;
+    private final Paint ink = Ui.fill(Ui.TEXT);
+    private final Paint pink = Ui.fill(Ui.MEDIA);
+    private final Paint active = Ui.fill(Ui.ACCENT);
+    private final Paint stroke = Ui.fill(Ui.TEXT);
+    private final Paint digits;
+    private final RectF glyph = new RectF();
+    private final android.graphics.Path wave = new android.graphics.Path();
+    private final float unit;
 
-    private final RectF mediaCard = new RectF();
-    private final RectF keypadCard = new RectF();
-
-    /** Top row of the media card: previous / play-pause / next. */
+    private static final int BAR_PLAY = 1;
     private static final int BAR_COUNT = 3;
     private static final int BAR_PREV = 0;
     private static final int BAR_NEXT = 2;
     private final RectF[] barAreas = new RectF[BAR_COUNT];
-    private static final int[] BAR_ICONS = {Icons.PREV, Icons.PLAY_PAUSE, Icons.NEXT};
     private static final int[] BAR_USAGES = {
             HidConstants.CONSUMER_PREV_TRACK,
             HidConstants.CONSUMER_PLAY_PAUSE,
@@ -89,24 +73,19 @@ public class MediaView extends View {
     private static final int PILL_BACK = 0;
     private static final int PILL_FORWARD = 1;
     private final RectF[] pillAreas = new RectF[PILL_COUNT];
-    private final float pillRowHeight;
 
-    /** 2 rows x 5 round function keys. */
+
+    /** Slots 0..9 are mapped to the rockers and system row in MediaLayout. */
     private Key[] keys;
     /** PC mode: the function keys become Windows shortcuts instead of Android keys. */
     private boolean pcMode;
     private final Map<Integer, Key> pressed = new HashMap<>();
 
-    private final float corner;
-    private final float gap;
-    private final float pad;
+
     private int pressedBar = -1;
     private int pressedPill = -1;
 
     private final RectF toolpadRect = new RectF();
-    private final Paint toolpadOutline;
-    private final Paint toolpadText;
-    private final float toolpadHeight;
     private boolean toolpadRow;
     private boolean pressedToolpad;
     private Runnable touchpadAction;
@@ -145,20 +124,11 @@ public class MediaView extends View {
     public MediaView(Context context, HidManager hid) {
         super(context);
         this.hid = hid;
-        corner = Ui.dp(context, 24);
-        gap = Ui.dp(context, 8);
-        pad = Ui.dp(context, 10);
-        labelPaint = Ui.text(context, 22, Ui.TEXT);
-        labelDimPaint = Ui.text(context, 22, Ui.TEXT_DIM);
-        labelSize = Ui.text(context, 9.5f, Ui.TEXT_DIM).getTextSize();
-        toolpadHeight = Ui.dp(context, 44);
-        pillRowHeight = Ui.dp(context, 44);
-        toolpadOutline = new Paint(Paint.ANTI_ALIAS_FLAG);
-        toolpadOutline.setStyle(Paint.Style.STROKE);
-        toolpadOutline.setColor(Ui.ACCENT);
-        toolpadOutline.setStrokeWidth(Ui.dp(context, 1.5f));
-        toolpadText = Ui.text(context, 15, Ui.ACCENT);
-        toolpadText.setTextAlign(Paint.Align.CENTER);
+        unit = getResources().getDisplayMetrics().density;
+        digits = Ui.text(context, 19, Ui.TEXT);
+        digits.setFakeBoldText(true);
+        stroke.setStyle(Paint.Style.STROKE);
+        stroke.setStrokeCap(Paint.Cap.ROUND);
         for (int i = 0; i < BAR_COUNT; i++) barAreas[i] = new RectF();
         for (int i = 0; i < PILL_COUNT; i++) pillAreas[i] = new RectF();
 
@@ -213,6 +183,7 @@ public class MediaView extends View {
     /** Portrait media page: a full-width touchpad button above the media controls. */
     public void setToolpadRow(boolean show) {
         toolpadRow = show;
+        layoutKeyRects();
         invalidate();
     }
 
@@ -227,167 +198,108 @@ public class MediaView extends View {
     @Override
     protected void onSizeChanged(int w, int h, int ow, int oh) {
         super.onSizeChanged(w, h, ow, oh);
-        float left = pad;
-        float right = w - pad;
-        float top = pad;
-        float bottom = h - pad;
-        if (right <= left || bottom <= top) return;
-
-        float contentTop = top;
-        if (toolpadRow) {
-            toolpadRect.set(left, top, right, top + toolpadHeight);
-            contentTop = toolpadRect.bottom + gap;
-        }
-
-        boolean landscape = (right - left) > (bottom - top) * 1.2f;
-        float cardTop;
-        if (landscape) {
-            // Side by side: media card on the left, function keys on the right.
-            float mediaW = (right - left) * 0.60f;
-            mediaCard.set(left, contentTop, left + mediaW, bottom);
-            keypadCard.set(left + mediaW + gap, contentTop, right, bottom);
-            cardTop = contentTop;
-        } else {
-            float mediaH = pad * 2 + Ui.dp(getContext(), 62) + gap + pillRowHeight;
-            mediaH = Math.min(mediaH, (bottom - contentTop) * 0.46f);
-            mediaCard.set(left, contentTop, right, contentTop + mediaH);
-            keypadCard.set(left, mediaCard.bottom + gap, right, bottom);
-            cardTop = mediaCard.top;
-        }
-
-        // Media card: previous / play / next on top, -10s / +10s below.
-        float inset = Ui.dp(getContext(), 10);
-        float innerLeft = mediaCard.left + inset;
-        float innerRight = mediaCard.right - inset;
-        float innerTop = mediaCard.top + inset;
-        float innerBottom = mediaCard.bottom - inset;
-        float innerH = innerBottom - innerTop;
-        if (innerH < 1f || innerRight <= innerLeft) return;
-        // Natural heights; landscape stretches them a little but never more than a thumb key.
-        float naturalRow1 = Ui.dp(getContext(), 56);
-        float naturalRow2 = Ui.dp(getContext(), 44);
-        float row1H;
-        float row2H;
-        float topOff = 0f;
-        float avail = innerH - gap;
-        if (avail >= naturalRow1 + naturalRow2) {
-            float extra = avail - naturalRow1 - naturalRow2;
-            row1H = naturalRow1 + (landscape ? Math.min(extra * 0.62f, Ui.dp(getContext(), 44)) : 0f);
-            row2H = naturalRow2 + (landscape ? Math.min(extra * 0.38f, Ui.dp(getContext(), 24)) : 0f);
-            topOff = Math.max(0f, (innerH - row1H - gap - row2H) / 2f);
-        } else {
-            row1H = Math.max(Ui.dp(getContext(), 40), avail * 0.56f);
-            row2H = Math.max(Ui.dp(getContext(), 30), avail - row1H);
-        }
-        float barTop = innerTop + topOff;
-        float cellW = (innerRight - innerLeft - gap * (BAR_COUNT - 1)) / (float) BAR_COUNT;
-        for (int i = 0; i < BAR_COUNT; i++) {
-            float l = innerLeft + i * (cellW + gap);
-            barAreas[i].set(l, barTop, l + cellW, barTop + row1H);
-        }
-        float pillW = (innerRight - innerLeft - gap) / (float) PILL_COUNT;
-        for (int i = 0; i < PILL_COUNT; i++) {
-            float l = innerLeft + i * (pillW + gap);
-            pillAreas[i].set(l, barTop + row1H + gap, l + pillW, barTop + row1H + gap + row2H);
-        }
-
-        // Function keys: 2 rows x 5 equal cells.
         layoutKeyRects();
     }
 
-    /** Lays out the 2 x 5 function-key grid; also called after the key set is rebuilt. */
     private void layoutKeyRects() {
-        if (keys == null || keypadCard.isEmpty()) return;
-        float gridPad = Ui.dp(getContext(), 8);
-        float gridLeft = keypadCard.left + gridPad;
-        float gridRight = keypadCard.right - gridPad;
-        float gridTop = keypadCard.top + gridPad;
-        float gridBottom = keypadCard.bottom - gridPad;
-        if (gridRight <= gridLeft || gridBottom <= gridTop) return;
-        float cw = (gridRight - gridLeft) / 5f;
-        float ch = (gridBottom - gridTop) / 2f;
-        for (int i = 0; i < keys.length; i++) {
-            int row = i / 5;
-            int col = i % 5;
-            float l = gridLeft + col * cw;
-            float t = gridTop + row * ch;
-            keys[i].rect.set(l, t, l + cw, t + ch);
-        }
+        MediaLayout.arrange(getWidth()/unit, getHeight()/unit, pcMode, toolpadRow, (slot,l,t,r,b) -> {
+            RectF area;
+            if (slot < 10) area = keys[slot].rect;
+            else if (slot <= MediaLayout.NEXT) area = barAreas[slot - MediaLayout.PREV];
+            else if (slot <= MediaLayout.FORWARD) area = pillAreas[slot - MediaLayout.BACK];
+            else area = toolpadRect;
+            area.set(l * unit, t * unit, r * unit, b * unit);
+        });
     }
 
-    private float keyRadius(Key key) {
-        float labelRoom = Ui.dp(getContext(), 15);
-        float byHeight = (key.rect.height() - labelRoom) * 0.5f;
-        float byWidth = key.rect.width() * 0.44f;
-        return Math.max(Ui.dp(getContext(), 14), Math.min(byHeight, byWidth));
+    private void symbol(Canvas c, RectF area, int icon, float max, Paint paint) {
+        float s = Math.min(max * unit, Math.min(area.width(), area.height())) / 2;
+        float x = area.centerX(), y = area.centerY();
+        glyph.set(x-s,y-s,x+s,y+s);
+        Icons.draw(c, icon, glyph, paint);
     }
 
-    @Override
-    protected void onDraw(Canvas canvas) {
-        super.onDraw(canvas);
-        canvas.drawColor(Ui.BG);
-
-        if (toolpadRow) {
-            float radius = Ui.dp(getContext(), 12);
-            canvas.drawRoundRect(toolpadRect, radius, radius, pressedToolpad ? pressPaint : keyPaint);
-            canvas.drawRoundRect(toolpadRect, radius, radius, toolpadOutline);
-            toolpadText.setColor(hid.isConnected() ? Ui.ACCENT : Ui.TEXT_DIM);
-            Paint.FontMetrics fm = toolpadText.getFontMetrics();
-            canvas.drawText("触控板", toolpadRect.centerX(),
-                    toolpadRect.centerY() - (fm.ascent + fm.descent) / 2f, toolpadText);
-        }
-        canvas.drawRoundRect(mediaCard, corner, corner, cardPaint);
-        canvas.drawRoundRect(keypadCard, corner, corner, cardPaint);
-
-        Paint icon = hid.isConnected() ? iconPaint : iconDimPaint;
-        for (int i = 0; i < BAR_COUNT; i++) {
-            RectF area = barAreas[i];
-            if (area.width() <= 0f) continue;
-            if (i == pressedBar) {
-                RectF hit = new RectF(area);
-                hit.inset(Ui.dp(getContext(), 2), Ui.dp(getContext(), 2));
-                canvas.drawRoundRect(hit, Ui.dp(getContext(), 16), Ui.dp(getContext(), 16), keyPaint);
+    @Override protected void onDraw(Canvas c) {
+        super.onDraw(c);
+        RectF play = barAreas[BAR_PLAY];
+        float radius = Math.min(play.width(), play.height()) * .45f;
+        float y = play.centerY();
+        if (toolpadRow) symbol(c, toolpadRect, Icons.PAD, 36, pressedToolpad ? active : ink);
+        float waveTop = toolpadRow ? toolpadRect.bottom : 0;
+        float free = play.top - waveTop;
+        if (free > 38 * unit) {
+            float w = toolpadRow ? getWidth() : getWidth() * .49f;
+            float center = waveTop + free * .50f;
+            float amplitude = Math.min(18 * unit, free * .22f);
+            stroke.setStrokeWidth(unit);
+            for (int i = -1; i <= 1; i++) {
+                float baseline = center + amplitude * i;
+                wave.rewind();
+                wave.moveTo(w*.06f, baseline);
+                wave.cubicTo(w*.38f,baseline - amplitude*3,w*.62f,baseline + amplitude*3,w*.94f,baseline);
+                c.drawPath(wave, stroke);
             }
-            RectF box = new RectF(area);
-            box.inset(area.width() * 0.26f, area.height() * 0.26f);
-            Icons.draw(canvas, BAR_ICONS[i], box, icon);
         }
-
-        drawSkip(canvas, pillAreas[PILL_BACK], PILL_BACK);
-        drawSkip(canvas, pillAreas[PILL_FORWARD], PILL_FORWARD);
-
-        Paint label = hid.isConnected() ? labelDimPaint : iconDimPaint;
-        for (Key key : keys) {
-            float radius = keyRadius(key);
-            float cx = key.rect.centerX();
-            float cy = key.rect.centerY() - Ui.dp(getContext(), 6);
-            canvas.drawCircle(cx, cy, radius, pressed.containsValue(key) ? pressPaint : keyPaint);
-            RectF box = new RectF(cx - radius, cy - radius, cx + radius, cy + radius);
-            box.inset(radius * 0.42f, radius * 0.42f);
-            Icons.draw(canvas, key.icon, box, icon);
-            label.setTextSize(labelSize);
-            label.setTextAlign(Paint.Align.CENTER);
-            canvas.drawText(key.label, cx, cy + radius + Ui.dp(getContext(), 11), label);
+        for (int i = 0; i < BAR_COUNT; i++) {
+            Paint color = pressedBar == i ? active : ink;
+            float x = barAreas[i].centerX();
+            if (i == BAR_PLAY) c.drawCircle(x,y,radius,color);
+            float s = Math.min(barAreas[i].width() / 2, radius * .74f);
+            glyph.set(x-s, y-s, x+s, y+s);
+            Icons.draw(c, i == BAR_PLAY ? Icons.PLAY : i == BAR_PREV ? Icons.PREV : Icons.NEXT,
+                    glyph, i == BAR_PLAY ? pink : color);
+        }
+        for (int i=0; i<2; i++) drawSkip(c, pillAreas[i], i);
+        rocker(c, 1, 0, Icons.SPEAKER, 2);
+        if (pcMode) rocker(c, 6, 8, Icons.PLAY_PAUSE, 7);
+        else rocker(c, 5, 6, Icons.SUN, -1);
+        for (int i : pcMode ? PC_TOOLS : PAD_TOOLS) {
+            Key key = keys[i];
+            if (pressed.containsValue(key)) c.drawCircle(key.rect.centerX(), key.rect.centerY(), 20*unit, pink);
+            symbol(c,key.rect,key.icon,36,pressed.containsValue(key) ? active : ink);
         }
     }
 
-    /** -10s / +10s wide keys: seek glyph on the left, the step on the right. */
-    private void drawSkip(Canvas canvas, RectF area, int index) {
-        if (area.width() <= 0f || area.height() <= 0f) return;
-        float h = area.height();
-        float radius = Math.min(Ui.dp(getContext(), 16), Math.min(h, area.width()) / 2f);
-        canvas.drawRoundRect(area, radius, radius, index == pressedPill ? pressPaint : keyPaint);
-        Paint icon = hid.isConnected() ? iconPaint : iconDimPaint;
-        Paint text = hid.isConnected() ? labelPaint : labelDimPaint;
-        float glyph = Math.min(Math.min(h * 0.30f, area.width() * 0.09f), Ui.dp(getContext(), 15f));
-        RectF box = new RectF(area.left + area.width() * 0.12f, area.centerY() - glyph,
-                area.left + area.width() * 0.12f + glyph * 2f, area.centerY() + glyph);
-        Icons.draw(canvas, index == PILL_BACK ? Icons.REWIND : Icons.FORWARD, box, icon);
-        boolean back = index == PILL_BACK;
-        text.setTextSize(Math.min(Math.min(h * 0.42f, area.width() * 0.22f), Ui.dp(getContext(), 22f)));
-        text.setTextAlign(Paint.Align.CENTER);
-        canvas.drawText(back ? "−10s" : "＋10s", area.left + area.width() * 0.60f,
-                area.centerY() - (text.ascent() + text.descent()) / 2f, text);
+    private static final int[] PC_TOOLS = {3,4,5,9}, PAD_TOOLS = {3,4,7,8,9};
+
+    private void rocker(Canvas c, int left, int right, int icon, int middle) {
+        RectF a = keys[left].rect, b = keys[right].rect;
+        float r = Math.min(38*unit, a.height()*.41f), y = a.centerY();
+        boolean down = pressed.containsValue(keys[left]) || pressed.containsValue(keys[right])
+                || (middle >= 0 && pressed.containsValue(keys[middle]));
+        c.drawRoundRect(a.left, y-r, b.right, y+r, r,r, down ? active : ink);
+        float x = (a.left + b.right) / 2;
+        glyph.set(x-r,y-r,x+r,y+r);
+        Icons.draw(c,icon,glyph,pink);
+        if (pcMode && middle == 7) {
+            symbol(c,a,Icons.PREV,42,pink);
+            symbol(c,b,Icons.NEXT,42,pink);
+        } else {
+            float offset = (b.right - a.left) / 3;
+            float tick = Math.min(12*unit,r*.42f);
+            pink.setStrokeWidth(4*unit);
+            pink.setStrokeCap(Paint.Cap.ROUND);
+            c.drawLine(x-offset-tick,y,x-offset+tick,y,pink);
+            c.drawLine(x+offset-tick,y,x+offset+tick,y,pink);
+            c.drawLine(x+offset,y-tick,x+offset,y+tick,pink);
+        }
+    }
+
+    private void drawSkip(Canvas c, RectF area, int i) {
+        float r = Math.min(26 * unit, Math.min(area.width(),area.height()) * .34f);
+        float x = area.centerX(), y = area.centerY();
+        stroke.setStrokeWidth(r*.13f);
+        stroke.setColor(i == pressedPill ? Ui.ACCENT : Ui.TEXT);
+        c.save();
+        c.translate(x,y);
+        if (i == PILL_BACK) c.scale(-1,1);
+        c.drawArc(-r,-r,r,r,-10,322,false,stroke);
+        c.drawLine(.67f*r,-.74f*r,.62f*r,-1.13f*r,stroke);
+        c.drawLine(.67f*r,-.74f*r,.31f*r,-.64f*r,stroke);
+        c.restore();
+        digits.setTextSize(r*.84f);
+        Ui.textCenter(c,"10",x,y,digits);
+        stroke.setColor(Ui.TEXT);
     }
 
     private void haptic() {
@@ -452,14 +364,18 @@ public class MediaView extends View {
         super.onDetachedFromWindow();
     }
 
+    @Override protected void onVisibilityChanged(View changedView, int visibility) {
+        super.onVisibilityChanged(changedView, visibility);
+        if (visibility != VISIBLE && handler != null) {
+            stopBarRepeat();
+            pressed.clear();
+            pressedToolpad = false;
+        }
+    }
+
     private Key find(float x, float y) {
         for (Key key : keys) {
-            float radius = keyRadius(key);
-            float cx = key.rect.centerX();
-            float cy = key.rect.centerY() - Ui.dp(getContext(), 6);
-            float dx = x - cx;
-            float dy = y - cy;
-            if (dx * dx + dy * dy <= radius * radius * 1.12f) return key;
+            if (key.rect.contains(x,y)) return key;
         }
         return null;
     }
@@ -480,8 +396,8 @@ public class MediaView extends View {
                 for (int i = 0; i < PILL_COUNT; i++) {
                     if (!pillAreas[i].contains(x, y)) continue;
                     pressedPill = i;
-                    haptic();
                     tapSkip(i == PILL_FORWARD);
+                    haptic();
                     handler.removeCallbacks(repeatBar);
                     handler.postDelayed(repeatBar, 380);
                     invalidate();
@@ -489,8 +405,8 @@ public class MediaView extends View {
                 }
                 for (int i = 0; i < BAR_COUNT; i++) {
                     if (barAreas[i].contains(x, y)) {
-                        haptic();
                         tapBar(i);
+                        haptic();
                         startBarRepeat(i);
                         invalidate();
                         return true;
@@ -499,8 +415,8 @@ public class MediaView extends View {
                 Key key = find(x, y);
                 if (key == null) return true;
                 pressed.put(e.getPointerId(0), key);
-                haptic();
                 activate(key);
+                haptic();
                 invalidate();
                 return true;
             }
@@ -509,8 +425,8 @@ public class MediaView extends View {
                 Key key = find(e.getX(index), e.getY(index));
                 if (key != null) {
                     pressed.put(e.getPointerId(index), key);
-                    haptic();
                     activate(key);
+                    haptic();
                     invalidate();
                 }
                 return true;
