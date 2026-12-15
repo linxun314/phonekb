@@ -68,6 +68,95 @@ public class MainActivity extends Activity {
     private ControlPadView overlayTouchpad;
     private TextView statusDot;
     private TextView statusTitle;
+    private TextView remotePill;
+    private boolean requestingRemote;
+
+    @Override protected void onResume() {
+        super.onResume();
+        if (requestingRemote) {
+            requestingRemote=false;
+            VolumeRemoteService.arm(true);
+        }
+        refreshRemote();
+    }
+
+    @Override protected void onStop() {
+        if (isFinishing() || (!isChangingConfigurations()
+                && getSystemService(android.os.PowerManager.class).isInteractive()))
+            VolumeRemoteService.arm(false);
+        super.onStop();
+    }
+
+    private void refreshRemote() {
+        if (remotePill==null) return;
+        boolean on=VolumeRemoteService.enabled();
+        remotePill.setText(on?"● 息屏遥控":"☾ 息屏遥控");
+        remotePill.setSelected(on);
+        remotePill.setContentDescription("息屏遥控"+(on?"已开启":"已关闭")+"，长按设置");
+        remotePill.setTextColor(on?0xff483982:Glass.INK);
+        remotePill.setBackground(Ui.roundedStroke(this,on?0xffd6d0ff:0x77ffffff,0xeeffffff,1,24));
+    }
+
+    private void toggleRemote() {
+        if (VolumeRemoteService.available()) {
+            VolumeRemoteService.arm(!VolumeRemoteService.enabled());
+            refreshRemote();
+            if (VolumeRemoteService.enabled()) toast("保持在 PhoneKB，息屏后用音量键翻页");
+            return;
+        }
+        new AlertDialog.Builder(this).setTitle("开启息屏遥控")
+                .setMessage("请在系统无障碍设置中开启「PhoneKB 息屏遥控」。系统会允许服务过滤按键，应用只处理音量键，不读取屏幕内容或保存按键记录。连接设备后在本页息屏，音量＋向上、音量－向下。亮屏或切走应用恢复音量控制。部分系统会拦截息屏按键。")
+                .setNegativeButton("取消",null).setPositiveButton("前往设置",(dialog,which)->{
+                    try {
+                        requestingRemote=true;
+                        startActivity(new Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS));
+                    } catch (android.content.ActivityNotFoundException ex) {
+                        requestingRemote=false;
+                        toast("请手动打开系统无障碍设置");
+                    }
+                }).show();
+    }
+
+    private void remoteOptions() {
+        SharedPreferences p=getSharedPreferences(VolumeRemoteService.PREFS,MODE_PRIVATE);
+        LinearLayout box=new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(20),dp(8),dp(20),dp(8));
+        android.widget.Spinner mode=new android.widget.Spinner(this);
+        mode.setAdapter(new android.widget.ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,
+                new String[]{"上下方向键","Page Up / Page Down","鼠标滚轮","左右方向键"}));
+        mode.setSelection(p.getInt("mode",0));
+        box.addView(mode,-1,dp(52));
+        android.widget.CheckBox reverse=new android.widget.CheckBox(this);
+        android.widget.CheckBox repeat=new android.widget.CheckBox(this);
+        android.widget.CheckBox vibrate=new android.widget.CheckBox(this);
+        reverse.setText("反转音量键方向");
+        reverse.setChecked(p.getBoolean("reverse",false));
+        repeat.setText("长按连续翻页");
+        repeat.setChecked(p.getBoolean("repeat",true));
+        vibrate.setText("翻页振动");
+        vibrate.setChecked(p.getBoolean("vibrate",false));
+        box.addView(reverse,-1,dp(48));
+        box.addView(repeat,-1,dp(48));
+        android.widget.Spinner speed=new android.widget.Spinner(this);
+        int[] times={250,500,750,1000};
+        speed.setAdapter(new android.widget.ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,
+                new String[]{"连翻间隔 250 毫秒","连翻间隔 500 毫秒","连翻间隔 750 毫秒","连翻间隔 1 秒"}));
+        speed.setSelection(p.getInt("interval",500)/250-1);
+        speed.setEnabled(repeat.isChecked());
+        repeat.setOnCheckedChangeListener((button,checked)->speed.setEnabled(checked));
+        box.addView(speed,-1,dp(48));
+        box.addView(vibrate,-1,dp(48));
+        ScrollView scroll=new ScrollView(this);
+        scroll.addView(box);
+        new AlertDialog.Builder(this).setTitle("息屏遥控").setView(scroll)
+                .setNegativeButton("取消",null).setPositiveButton("保存",(dialog,which)->
+                        p.edit().putInt("mode",mode.getSelectedItemPosition())
+                        .putBoolean("reverse",reverse.isChecked()).putBoolean("repeat",repeat.isChecked())
+                        .putBoolean("vibrate",vibrate.isChecked())
+                        .putInt("interval",times[speed.getSelectedItemPosition()]).apply()).show();
+    }
+
     private ModePanel modePanel;
     private LinearLayout keyboardUpper;
     private TextView padOptions;
@@ -302,7 +391,7 @@ public class MainActivity extends Activity {
         }
 
         footer = new TextView(this);
-        footer.setText("PhoneKB v0.57.0 · 蓝牙 HID · 平板 / 电脑 · 键盘 / 触控板 / 媒体 / 手柄");
+        footer.setText("PhoneKB v0.58.0 · 蓝牙 HID · 平板 / 电脑 · 键盘 / 触控板 / 媒体 / 手柄");
         footer.setTextColor(Ui.TEXT_DIM);
         footer.setTextSize(11);
         footer.setGravity(Gravity.CENTER);
@@ -408,6 +497,14 @@ public class MainActivity extends Activity {
         statusDot.setContentDescription("蓝牙设备管理");
         statusTitle.setOnLongClickListener(v -> { showDeviceSheet(); return true; });
         bar.addView(statusTitle, new LinearLayout.LayoutParams(0, -1, 1.5f));
+        remotePill=plainText("",13,Glass.INK);
+        remotePill.setGravity(Gravity.CENTER);
+        remotePill.setSingleLine();
+        Ui.autoSize(remotePill,13,10);
+        remotePill.setOnClickListener(v->toggleRemote());
+        remotePill.setOnLongClickListener(v->{ remoteOptions(); return true; });
+        bar.addView(remotePill,Math.round(hit*1.9f),hit);
+        refreshRemote();
         for (int i = 0; i < tabs.length; i++) {
             tabs[i] = null;
             if (!landscape) continue;
@@ -1933,6 +2030,8 @@ public class MainActivity extends Activity {
                 if (hid != null) hid.disconnectCurrent();
             }, ms);
         }
+        if (intent.getIntExtra("remoteoptions",0)==1)
+            new Handler(Looper.getMainLooper()).postDelayed(this::remoteOptions,900);
         if (intent.getIntExtra("padcheck",0)==1) PadProbe.check(this);
         if (intent.hasExtra("mousetest")) {
             int ms = intent.getIntExtra("mousetest", 0);

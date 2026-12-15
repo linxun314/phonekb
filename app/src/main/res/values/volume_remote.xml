@@ -1,0 +1,3 @@
+<resources>
+    <string name="volume_remote_description">开启息屏遥控后，在手机息屏且已连接时用音量键翻页。不读取屏幕内容，不保存按键记录。</string>
+</resources>
