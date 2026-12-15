@@ -38,6 +38,13 @@ public class ControlPadView extends View {
     private final HidManager hid;
     private final PadController pad;
     private final boolean compact;
+    private boolean portraitPage;
+    private final Glass glass;
+    private final Paint frost = Ui.fill(Glass.INK);
+    private final RectF surface = new RectF();
+    private float[] dots = new float[0];
+
+    public void setPortraitPage(boolean enabled) { portraitPage = enabled; }
     private final boolean padOnly;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private Listener listener;
@@ -50,7 +57,6 @@ public class ControlPadView extends View {
     private final RectF symbol = new RectF();
     private final Path trail = new Path();
     private final float unit;
-    private final android.graphics.DashPathEffect dashes;
 
     private final RectF numpadRect = new RectF();
     private final RectF keyboardRect = new RectF();
@@ -179,7 +185,7 @@ public class ControlPadView extends View {
         this.padOnly = padOnly;
         pad = new PadController(this, hid);
         unit = getResources().getDisplayMetrics().density;
-        dashes = new android.graphics.DashPathEffect(new float[]{1,5},0);
+        glass = new Glass(unit);
         label = Ui.text(context, 14, Ui.TEXT);
         line.setStyle(Paint.Style.STROKE);
         line.setStrokeCap(Paint.Cap.ROUND);
@@ -204,9 +210,9 @@ public class ControlPadView extends View {
         if (padOnly) {
             padRect.set(0, 0, w, h);
         } else {
-            float top = compact ? 0 : 48;
+            float top = compact || portraitPage ? 0 : 48;
             float bottom = height - Math.min(76, Math.max(48, height * .1f));
-            if (!compact) {
+            if (!compact && !portraitPage) {
                 row(0, top, width, numpadRect, keyboardRect, menuRect, gestChipRect, sensChipRect);
             }
             row(bottom, height, width, backRect, homeRect, recentsRect);
@@ -218,6 +224,15 @@ public class ControlPadView extends View {
             stripThumbRect.setEmpty();
         }
         pad.setPadBounds(padRect);
+        surface.set(10 * unit, 3 * unit, w - 10 * unit, padRect.bottom - 4 * unit);
+        int nx = Math.max(0, (int)(padRect.width() / unit - 40) / 19);
+        int ny = Math.max(0, (int)(padRect.height() / unit - 36) / 19);
+        dots = new float[2 * nx * ny];
+        int i = 0;
+        for (int y = 0; y < ny; y++) for (int x = 0; x < nx; x++) {
+            dots[i++] = padRect.centerX() + (x - (nx - 1) / 2f) * 19 * unit;
+            dots[i++] = padRect.centerY() + (y - (ny - 1) / 2f) * 19 * unit;
+        }
     }
 
     private void row(float top, float bottom, float width, RectF... cells) {
@@ -237,7 +252,14 @@ public class ControlPadView extends View {
 
     @Override protected void onDraw(Canvas c) {
         super.onDraw(c);
-        if (!compact) {
+        if (portraitPage) glass.panel(c, surface, 30 * unit, false);
+        if ((portraitPage || padOnly) && dots.length > 0) {
+            frost.setColor(0x35495799);
+            frost.setStrokeWidth(1.2f * unit);
+            frost.setStrokeCap(Paint.Cap.ROUND);
+            c.drawPoints(dots, frost);
+        }
+        if (!compact && !portraitPage) {
             if (pressedKey == PRESS_NUMPAD || overlay == OVERLAY_NUMPAD)
                 c.drawCircle(numpadRect.centerX(), numpadRect.centerY(), 20 * unit, pressed);
             Ui.textCenter(c, "123", numpadRect.centerX(), numpadRect.centerY(), label);
@@ -261,24 +283,19 @@ public class ControlPadView extends View {
             line.setStrokeWidth(1.5f * unit);
             c.drawCircle(contactX, contactY, 21 * unit, line);
             c.restore();
-        } else if (!compact && padRect.height() > 140 * unit) {
+        } else if ((portraitPage || padOnly) && padRect.height() > 100 * unit) {
             c.save();
             c.translate(padRect.centerX(), padRect.centerY());
             c.scale(unit, unit);
-            line.setStrokeWidth(1.35f);
             trail.rewind();
-            trail.moveTo(-80,52);
-            trail.cubicTo(-60,29,8,50,-12,21);
-            trail.cubicTo(-29,4,-34,51,5,30);
-            trail.quadTo(18,23,19,9);
-            line.setPathEffect(dashes);
-            c.drawPath(trail,line);
-            line.setPathEffect(null);
-            trail.rewind();
-            trail.moveTo(-4,-31); trail.lineTo(44,-13); trail.lineTo(24,-6);
-            trail.close(); trail.moveTo(-4,-31); trail.lineTo(22,-3);
-            trail.lineTo(23,7); trail.lineTo(15,1); trail.lineTo(7,6);
-            trail.close(); c.drawPath(trail, ink);
+            trail.moveTo(-8,-16); trail.lineTo(12,1); trail.lineTo(4,2);
+            trail.lineTo(9,12); trail.lineTo(4,15); trail.lineTo(-2,4);
+            trail.lineTo(-8,10); trail.close();
+            frost.setColor(0x408582c8);
+            c.drawPath(trail,frost);
+            c.translate(0,-2);
+            frost.setColor(0xffffffff);
+            c.drawPath(trail,frost);
             c.restore();
         }
     }
@@ -450,14 +467,18 @@ public class ControlPadView extends View {
         button(c, scrollUpRect, Icons.UP_ARROW, pressedKey == PRESS_SCROLL_UP);
         button(c, scrollDownRect, Icons.DOWN_ARROW, pressedKey == PRESS_SCROLL_DOWN);
         boolean grab = stripDown && stripGrab;
-        float x = stripRect.centerX(), top = scrollUpRect.bottom, bottom = scrollDownRect.top;
+        float x = stripRect.centerX() - (portraitPage ? 3 * unit : 0), top = scrollUpRect.bottom, bottom = scrollDownRect.top;
         float half = Math.min((bottom - top) / 2, (grab ? 42 : 36) * unit);
         float y = grab ? Math.max(top + half, Math.min(bottom - half, stripTouchY)) : stripRect.centerY();
-        float r = (grab ? 7 : 5) * unit;
-        line.setStrokeWidth(1.4f * unit);
-        c.drawLine(x, top, x, bottom, line);
+        float r = Math.min(half, (grab ? 15 : 13) * unit);
+        if (r <= 0) return;
+        frost.setColor(0x248583bf);
+        c.drawRoundRect(x-r,top,x+r,bottom,r,r,frost);
         stripThumbRect.set(x - r, y - half, x + r, y + half);
-        c.drawRoundRect(stripThumbRect, r, r, ink);
+        frost.setColor(grab ? 0xffb2a4ff : 0xffffffff);
+        c.drawRoundRect(stripThumbRect, r, r, frost);
+        frost.setColor(0xff918db7);
+        for (int i = -1; i <= 1; i++) c.drawLine(x-5*unit,y+i*4*unit,x+5*unit,y+i*4*unit,frost);
     }
 
     /**
@@ -547,6 +568,26 @@ public class ControlPadView extends View {
         invalidate();
     }
 
+    void cancelInput() {
+        pad.cancel();
+        padActive = false;
+        handler.removeCallbacks(stripFlingRun);
+        handler.removeCallbacks(stripQueueRun);
+        stripQueue = 0;
+        stripQueueRunning = false;
+        endStrip(false);
+    }
+
+    @Override protected void onVisibilityChanged(View changedView, int visibility) {
+        super.onVisibilityChanged(changedView, visibility);
+        if (visibility != VISIBLE && pad != null) cancelInput();
+    }
+
+    @Override protected void onDetachedFromWindow() {
+        cancelInput();
+        super.onDetachedFromWindow();
+    }
+
     @Override
     public boolean onTouchEvent(MotionEvent e) {
         switch (e.getActionMasked()) {
@@ -560,7 +601,7 @@ public class ControlPadView extends View {
                     }
                     return true;
                 }
-                if (!compact) {
+                if (!compact && !portraitPage) {
                     if (numpadRect.contains(x, y)) {
                         pressedKey = PRESS_NUMPAD;
                         haptic();

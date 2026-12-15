@@ -89,6 +89,8 @@ public final class PadController {
 
     /** Two-finger sub-gesture state. */
     private int twoGesture = TWO_UNDECIDED;
+    private boolean threeTapCandidate;
+    private long twoStartAt;
     private float twoStartX;
     private float twoStartY;
     private float twoStartDist;
@@ -303,6 +305,7 @@ public final class PadController {
 
     private void resetTwoFinger(MotionEvent e) {
         twoGesture = TWO_UNDECIDED;
+        twoStartAt = e.getEventTime();
         twoStartX = averageX(e);
         twoStartY = averageY(e);
         twoStartDist = distance(e);
@@ -315,41 +318,32 @@ public final class PadController {
         lastScrollY = averageY(e);
     }
 
+    private void switchApp(int dir) {
+        int mods = HidConstants.MOD_LEFT_ALT | (dir == DIR_RIGHT ? HidConstants.MOD_LEFT_SHIFT : 0);
+        hid.tapCombo(mods,HidConstants.KEY_TAB);
+    }
+
     private void doThreeFinger(int dir) {
-        if (hid == null) return;
-        Log.i(TAG, "three fingers dir=" + dir + " pc=" + pcMode());
+        if (dir == DIR_LEFT || dir == DIR_RIGHT) switchApp(dir);
+        else if (pcMode()) hid.tapCombo(HidConstants.MOD_LEFT_GUI,
+                dir == DIR_UP ? HidConstants.KEY_TAB : HidConstants.KEY_D);
+        else if (dir == DIR_DOWN) hid.tapConsumer(HidConstants.CONSUMER_AC_HOME);
+        else switchApp(DIR_LEFT);
         haptic();
-        if (pcMode()) {
-            if (dir == DIR_UP) {
-                hid.tapCombo(HidConstants.MOD_LEFT_GUI, HidConstants.KEY_TAB);
-            } else if (dir == DIR_DOWN) {
-                hid.tapCombo(HidConstants.MOD_LEFT_GUI, HidConstants.KEY_D);
-            } else {
-                hid.tapCombo(HidConstants.MOD_LEFT_ALT, HidConstants.KEY_TAB);
-            }
-        } else {
-            if (dir == DIR_DOWN) {
-                hid.tapConsumer(HidConstants.CONSUMER_AC_HOME);
-            } else {
-                // Android has no task view key: Alt+Tab is the system app switcher.
-                hid.tapCombo(HidConstants.MOD_LEFT_ALT, HidConstants.KEY_TAB);
-            }
-        }
     }
 
     private void doFourFinger(int dir) {
-        if (hid == null) return;
-        Log.i(TAG, "four fingers dir=" + dir + " pc=" + pcMode());
-        haptic();
-        if (!pcMode()) return;
-        hid.tapCombo(HidConstants.MOD_LEFT_CTRL | HidConstants.MOD_LEFT_GUI,
+        if (PadGestures.fourAction(context()) == 1)
+            hid.tapConsumer(dir == DIR_LEFT ? HidConstants.CONSUMER_PREV_TRACK : HidConstants.CONSUMER_NEXT_TRACK);
+        else if (!pcMode()) switchApp(dir);
+        else hid.tapCombo(HidConstants.MOD_LEFT_CTRL | HidConstants.MOD_LEFT_GUI,
                 dir == DIR_LEFT ? HidConstants.KEY_LEFT : HidConstants.KEY_RIGHT);
+        haptic();
     }
 
     private void doTwoFingerSwipe(boolean right) {
         if (hid == null) return;
         Log.i(TAG, "two finger swipe right=" + right + " pc=" + pcMode());
-        haptic();
         if (pcMode()) {
             // Windows trackpad convention: swipe right = back, swipe left = forward.
             hid.tapCombo(HidConstants.MOD_LEFT_ALT,
@@ -357,6 +351,7 @@ public final class PadController {
         } else if (right) {
             hid.tapConsumer(HidConstants.CONSUMER_AC_BACK);
         }
+        haptic();
     }
 
     public boolean onTouch(MotionEvent e) {
@@ -428,9 +423,12 @@ public final class PadController {
                         resetTwoFinger(e);
                     }
                     if (e.getPointerCount() >= 3) {
+                        threeTapCandidate = e.getPointerCount() == 3 && !scrolled && !moved;
+                        releaseModifiers();
+                        scrollVel = 0;
                         multiStartX = averageX(e);
                         multiStartY = averageY(e);
-                        multiStartAt = System.currentTimeMillis();
+                        multiStartAt = e.getEventTime();
                         scrolled = true;
                     }
                 }
@@ -479,25 +477,24 @@ public final class PadController {
             case MotionEvent.ACTION_POINTER_UP: {
                 if (mode == MODE_IGNORE) return true;
                 if (mode == MODE_PAD) {
-                    if (!moved && !scrolled && !pressedDown && maxPointers >= 2
+                    releaseModifiers();
+                    if (pressedDown) {
+                        hid.mouseButtons(0);
+                        pressedDown = false;
+                    } else if (maxPointers == 3 && threeTapCandidate && !gestureUsed
+                            && e.getEventTime() - e.getDownTime() < 300 && PadGestures.threeTap(context())) {
+                        if (pcMode()) hid.mouseClick(MOUSE_MIDDLE);
+                        else switchApp(DIR_LEFT);
+                        haptic();
+                    } else if (!moved && !scrolled && maxPointers == 2
                             && System.currentTimeMillis() - downTime < TAP_MAX_MS) {
                         hid.mouseClick(MOUSE_RIGHT);
                         scrolled = true;
                         haptic();
                     }
-                    int index = e.getActionIndex();
-                    for (int i = 0; i < e.getPointerCount(); i++) {
-                        if (i != index) {
-                            lastX = e.getX(i);
-                            lastY = e.getY(i);
-                            break;
-                        }
-                    }
-                    if (e.getPointerCount() - 1 <= 1) {
-                        releaseModifiers();
-                        startFling();
-                        twoGesture = TWO_UNDECIDED;
-                    }
+                    if (twoGesture == TWO_SCROLL && scrolled && maxPointers == 2) startFling();
+                    // Consume the remaining contacts, even when the host lifts them separately.
+                    mode = MODE_IGNORE;
                 }
                 return true;
             }
@@ -530,8 +527,8 @@ public final class PadController {
                         // Press already sent the click; release just lets the button go.
                         hid.mouseButtons(0);
                     } else if (tap) {
+                        hid.mouseClick(MOUSE_LEFT);
                         haptic();
-                        hid.mouseClick(maxPointers >= 2 ? MOUSE_RIGHT : MOUSE_LEFT);
                     }
                     if (tap) recordTap(downX, downY);
                     if (scrolled) startFling();
@@ -578,16 +575,16 @@ public final class PadController {
     /** Two fingers: pinch / horizontal swipe / horizontal scroll / vertical scroll. */
     private void twoFingerMove(MotionEvent e, long eventTime) {
         float dy = averageY(e) - lastScrollY;
-        lastScrollY = averageY(e);
         lastX = e.getX(0);
         lastY = e.getY(0);
         if (twoGesture == TWO_UNDECIDED) {
             twoGesture = decideTwoFinger(e);
-            Log.i(TAG, "two fingers decided=" + twoGesture);
+            if (twoGesture == TWO_UNDECIDED) return;
+            moved = true;
             if (twoGesture == TWO_PINCH) holdCtrl();
             if (twoGesture == TWO_HSCROLL) holdShift();
-            if (twoGesture == TWO_DEAD) return;
         }
+        if (twoGesture == TWO_DEAD) return;
         if (twoGesture == TWO_PINCH) {
             float dist = distance(e);
             pinchAcc += dist - pinchLastDist;
@@ -630,6 +627,7 @@ public final class PadController {
             return;
         }
         // Vertical scroll (the historical gesture).
+        lastScrollY = averageY(e);
         scrollAcc += dy;
         long now = eventTime;
         float dt = Math.max(1f, now - lastScrollAt);
@@ -661,22 +659,17 @@ public final class PadController {
                 && Math.abs(distance(e) - twoStartDist) > Math.abs(dy) * 1.2f) {
             return TWO_PINCH;
         }
-        boolean horizontal = Math.abs(dx) > Math.abs(dy) * 1.5f && Math.abs(dx) > Ui.dp(context(), 14);
-        if (horizontal) {
-            boolean allowed = pc ? (PadGestures.pcBack() || PadGestures.pcHScroll())
-                    : PadGestures.pcBack();
-            if (!allowed) return TWO_DEAD;
-            boolean fast = Math.abs(dx) > swipeThreshold
-                    && System.currentTimeMillis() - downTime < 420;
-            boolean wantSwipe = pc ? PadGestures.pcBack() : PadGestures.pcBack();
-            if (fast && wantSwipe && !scrolled) {
+        if (Math.max(Math.abs(dx),Math.abs(dy)) < Ui.dp(context(),7)) return TWO_UNDECIDED;
+        moved = true;
+        if (Math.abs(dx) > Math.abs(dy) * 1.35f) {
+            long age = e.getEventTime() - twoStartAt;
+            if (PadGestures.pcBack() && age < 165) {
+                if (Math.abs(dx) < swipeThreshold) return TWO_UNDECIDED;
                 doTwoFingerSwipe(dx > 0);
                 scrolled = true;
-                moved = true;
                 return TWO_DEAD;
             }
-            if (pc && PadGestures.pcHScroll()) return TWO_HSCROLL;
-            return TWO_DEAD;
+            return pc && PadGestures.pcHScroll() ? TWO_HSCROLL : TWO_DEAD;
         }
         return TWO_SCROLL;
     }
@@ -687,14 +680,16 @@ public final class PadController {
         int count = e.getPointerCount();
         float dx = averageX(e) - multiStartX;
         float dy = averageY(e) - multiStartY;
+        if (Math.max(Math.abs(dx), Math.abs(dy)) > slop) threeTapCandidate = false;
         float threshold = Ui.dp(context(), 25);
         if (Math.abs(dx) < threshold && Math.abs(dy) < threshold) return;
-        if (System.currentTimeMillis() - multiStartAt > 900) {
+        if (e.getEventTime() - multiStartAt > 900) {
             // Held too long: treat as a dead gesture so it can never fire late.
             gestureUsed = true;
             return;
         }
-        if (count >= 4 && PadGestures.four()) {
+        if (count >= 4) {
+            if (count != 4 || !PadGestures.four()) return;
             if (Math.abs(dx) > Math.abs(dy)) {
                 doFourFinger(dx > 0 ? DIR_RIGHT : DIR_LEFT);
                 gestureUsed = true;
@@ -716,6 +711,7 @@ public final class PadController {
     public void cancel() {
         handler.removeCallbacks(beginDrag);
         stopFling();
+        lastTapUpAt = 0;
         if (mode == MODE_DRAG || mode == MODE_LOCKED || pressedDown) hid.mouseButtons(0);
         releaseModifiers();
         pressedDown = false;

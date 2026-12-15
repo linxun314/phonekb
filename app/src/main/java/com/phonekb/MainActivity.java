@@ -69,6 +69,9 @@ public class MainActivity extends Activity {
     private TextView statusDot;
     private TextView statusTitle;
     private ModePanel modePanel;
+    private TextView modeTitle;
+    private TextView padOptions;
+    private LinearLayout root;
     private TextView more;
     private Community community;
     private final TextView[] tabs = new TextView[TAB_NAMES.length];
@@ -84,7 +87,7 @@ public class MainActivity extends Activity {
     private MediaView mediaView;
     private GamepadView gamepadView;
     /** 进全屏手柄前是不是竖屏（退出时还原用，v0.43.0）。 */
-    private boolean fullscreenPortrait;
+    private int previousOrientation;
     /** 手柄全屏状态（锁横屏会重建 Activity，必须用字段带着走）。 */
     private boolean gamepadFullscreen;
     private TwoHandView twoHandView;
@@ -102,10 +105,10 @@ public class MainActivity extends Activity {
     private int currentTab = TAB_KEYBOARD;
     private int overlay = OVERLAY_NONE;
 
-    private static final float SPLIT_DEFAULT = 0.58f;
+    private static final float SPLIT_DEFAULT = 0.42f;
     private static final float SPLIT_MIN = 0.30f;
     private static final float SPLIT_MAX = 0.62f;
-    private static final float[] SPLIT_SNAPS = {0.48f, 0.58f, 0.62f};
+    private static final float[] SPLIT_SNAPS = {0.38f, 0.42f, 0.5f};
 
     private static final float DOCK_TOUCH_DEFAULT = 1f;
     private static final float DOCK_TOUCH_MIN = 0.45f;
@@ -114,7 +117,7 @@ public class MainActivity extends Activity {
 
     private float kbSplit = SPLIT_DEFAULT;
     private LinearLayout splitColumn;
-    private View splitPadView;
+    private ControlPadView splitPadView;
     private View splitKeyboardCard;
     private SplitHandleView splitHandle;
     private DockPage touchDock;
@@ -181,7 +184,7 @@ public class MainActivity extends Activity {
         currentTab = Math.max(0, Math.min(TAB_NAMES.length - 1, prefs.getInt("last_tab", TAB_KEYBOARD)));
         landscape = getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE;
         kbSplit = Math.max(SPLIT_MIN, Math.min(SPLIT_MAX,
-                prefs.getFloat("kb_split", SPLIT_DEFAULT)));
+                prefs.getFloat("kb_split_full", SPLIT_DEFAULT)));
         pcMode = prefs.getInt("device_mode", 0) == 1;
         GamepadView.setNeutralHat(prefs.getInt("gp_null_hat", 0x0F));
         PointerSettings.init(this);
@@ -245,6 +248,10 @@ public class MainActivity extends Activity {
     @Override
     protected void onPause() {
         // Leaving the foreground must not leave a key/button held on the host (Windows keeps it lit otherwise).
+        if (touchpadView != null) touchpadView.cancelInput();
+        if (splitPadView != null) splitPadView.cancelInput();
+        if (overlayTouchpad != null) overlayTouchpad.cancelInput();
+        if (twoHandView != null) twoHandView.cancelInput();
         if (hid != null) hid.releaseAllInputs();
         if (gamepadView != null) gamepadView.releaseAll();
         super.onPause();
@@ -253,7 +260,10 @@ public class MainActivity extends Activity {
     @Override
     public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
-        if (hasFocus) applyImmersive();
+        if (hasFocus) {
+            applyImmersive();
+            if (padOptions != null) padOptions.setText(PointerSettings.speedLabel(this));
+        }
     }
 
     @Override
@@ -267,7 +277,7 @@ public class MainActivity extends Activity {
     // ------------------------------------------------------------------- UI
 
     private View buildUi() {
-        LinearLayout root = new LinearLayout(this);
+        root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(Ui.BG);
 
@@ -280,18 +290,16 @@ public class MainActivity extends Activity {
         contentFrame = new FrameLayout(this);
         buildContent();
         buildOverlay();
-        View body = contentFrame;
+        root.addView(contentFrame, new LinearLayout.LayoutParams(-1, 0, 1f));
         modePanel = null;
         if (!landscape) {
             modePanel = new ModePanel(this, TAB_NAMES, this::selectTab);
-            modePanel.addView(contentFrame, new LinearLayout.LayoutParams(0, -1, 1));
-            body = modePanel;
+            root.addView(modePanel, new LinearLayout.LayoutParams(-1,
+                    Math.round(78 * getResources().getDisplayMetrics().density)));
         }
-        root.addView(body, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
         footer = new TextView(this);
-        footer.setText("PhoneKB v0.50.0 · 蓝牙 HID · 平板 / 电脑 · 键盘 / 触控板 / 媒体 / 手柄");
+        footer.setText("PhoneKB v0.51.0 · 蓝牙 HID · 平板 / 电脑 · 键盘 / 触控板 / 媒体 / 手柄");
         footer.setTextColor(Ui.TEXT_DIM);
         footer.setTextSize(11);
         footer.setGravity(Gravity.CENTER);
@@ -381,6 +389,14 @@ public class MainActivity extends Activity {
         });
         statusTitle.setOnLongClickListener(v -> { showDeviceSheet(); return true; });
         bar.addView(statusTitle, new LinearLayout.LayoutParams(0, -1, 1.5f));
+        modeTitle = plainText("键盘  ⌄", 17, Glass.INK);
+        modeTitle.setOnClickListener(anchor -> {
+            PopupMenu popup = new PopupMenu(this, anchor);
+            for (int i=0; i<TAB_NAMES.length; i++) popup.getMenu().add(0,i,i,TAB_NAMES[i]);
+            popup.setOnMenuItemClickListener(item -> { selectTab(item.getItemId()); return true; });
+            popup.show();
+        });
+        bar.addView(modeTitle, new LinearLayout.LayoutParams(hit * 2, -1));
         for (int i = 0; i < tabs.length; i++) {
             tabs[i] = null;
             if (!landscape) continue;
@@ -400,7 +416,8 @@ public class MainActivity extends Activity {
         rotate.setOnClickListener(v -> toggleOrientation());
         rotate.setOnLongClickListener(v -> { resetOrientationToSystem(); return true; });
         bar.addView(rotate, hit, hit);
-        more = plainText("•••", 18, Ui.TEXT);
+        more = plainText("⋯", 24, Glass.INK);
+        more.setSingleLine();
         more.setContentDescription("更多");
         more.setOnClickListener(this::showActions);
         bar.addView(more, hit, hit);
@@ -469,6 +486,7 @@ public class MainActivity extends Activity {
         splitPadView = null;
         splitKeyboardCard = null;
         splitHandle = null;
+        padOptions = null;
         touchDock = null;
         mediaDock = null;
         keyboardView = new KeyboardView(this, hid);
@@ -483,6 +501,7 @@ public class MainActivity extends Activity {
         keyboardView.setTouchpadAction(() -> toggleOverlay(OVERLAY_TOUCHPAD));
         keyboardView.setPcMode(pcMode);
         touchpadView = new ControlPadView(this, hid);
+        touchpadView.setPortraitPage(!landscape);
         touchpadView.setListener(new ControlPadView.Listener() {
             @Override
             public void onToggleNumpad() {
@@ -508,20 +527,14 @@ public class MainActivity extends Activity {
             if (chrome != null) chrome.setVisibility(full ? View.GONE : View.VISIBLE);
             if (footer != null) footer.setVisibility(View.GONE);
             if (full) {
-                fullscreenPortrait = getResources().getConfiguration().orientation
-                        == Configuration.ORIENTATION_PORTRAIT;
+                previousOrientation = getRequestedOrientation();
                 setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE);
             } else {
-                setRequestedOrientation(fullscreenPortrait
-                        ? android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
-                        : android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE);
-                setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
+                setRequestedOrientation(previousOrientation);
             }
             if (contentFrame != null) contentFrame.post(this::applyImmersive);
         });
-        if (gamepadFullscreen) {
-            gamepadView.setFullscreen(true);
-        }
+        if (gamepadFullscreen) gamepadView.restoreFullscreen();
         twoHandView = new TwoHandView(this, hid);
         twoHandView.setListener(new TwoHandView.Listener() {
             @Override
@@ -541,9 +554,9 @@ public class MainActivity extends Activity {
             pages[TAB_TOUCHPAD] = touchpadView;
             pages[TAB_MEDIA] = mediaView;
         } else {
-            touchDock = new DockPage("dock_touch", DOCK_TOUCH_DEFAULT, DOCK_TOUCH_MIN);
+            touchDock = new DockPage("dock_touch_full", DOCK_TOUCH_DEFAULT, DOCK_TOUCH_MIN);
             pages[TAB_TOUCHPAD] = buildDockPage(touchDock, touchpadView);
-            mediaDock = new DockPage("dock_media", DOCK_MEDIA_DEFAULT, DOCK_MEDIA_MIN);
+            mediaDock = new DockPage("dock_media_full", DOCK_MEDIA_DEFAULT, DOCK_MEDIA_MIN);
             pages[TAB_MEDIA] = buildDockPage(mediaDock, mediaView);
         }
         pages[TAB_GAMEPAD] = gamepadView;
@@ -582,6 +595,7 @@ public class MainActivity extends Activity {
 
 
         splitPadView = new ControlPadView(this, hid, true, true);
+        splitPadView.setBackground(Ui.rounded(this, Ui.KEYBOARD, 24));
         splitColumn.addView(splitPadView, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, kbSplit));
 
@@ -595,13 +609,13 @@ public class MainActivity extends Activity {
 
             @Override
             public void onCommit() {
-                prefs.edit().putFloat("kb_split", kbSplit).apply();
+                prefs.edit().putFloat("kb_split_full", kbSplit).apply();
             }
 
             @Override
             public void onReset() {
                 applyPortraitSplit(SPLIT_DEFAULT);
-                prefs.edit().putFloat("kb_split", SPLIT_DEFAULT).apply();
+                prefs.edit().putFloat("kb_split_full", SPLIT_DEFAULT).apply();
                 toast("已恢复默认比例");
             }
         });
@@ -661,8 +675,35 @@ public class MainActivity extends Activity {
                 toast("已恢复默认比例");
             }
         });
-        page.column.addView(page.handle, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, splitHandleHeightPx()));
+        LinearLayout heading = new LinearLayout(this);
+        heading.setGravity(Gravity.CENTER_VERTICAL);
+        heading.setPadding(dp(16),0,dp(10),0);
+        boolean track = page == touchDock;
+        TextView title = plainText(track ? "触控板" : "媒体", 26, Glass.INK);
+        title.setTypeface(null, android.graphics.Typeface.BOLD);
+        heading.addView(title);
+        page.handle.setContentDescription("拖动调整高度，双击复位");
+        heading.addView(page.handle, new LinearLayout.LayoutParams(0,-1,1));
+        if (track) {
+            padOptions = plainText( PointerSettings.speedLabel(this), 16, Ui.TEXT_DIM);
+            android.graphics.drawable.Drawable controls = new android.graphics.drawable.Drawable() {
+                private final android.graphics.Paint pen = Ui.fill(0xff65677a);
+                private final android.graphics.RectF area = new android.graphics.RectF();
+                @Override public void draw(android.graphics.Canvas c) {
+                    area.set(getBounds());
+                    Icons.draw(c,Icons.SETTINGS,area,pen);
+                }
+                @Override public void setAlpha(int alpha) { pen.setAlpha(alpha); }
+                @Override public void setColorFilter(android.graphics.ColorFilter filter) { pen.setColorFilter(filter); }
+                @Override public int getOpacity() { return android.graphics.PixelFormat.TRANSLUCENT; }
+            };
+            controls.setBounds(0,0,dp(26),dp(26));
+            padOptions.setCompoundDrawables(controls,null,null,null);
+            padOptions.setContentDescription("触控板设置与手势");
+            padOptions.setOnClickListener(v -> showPadOptions());
+            heading.addView(padOptions, new LinearLayout.LayoutParams(Math.max(dp(90),splitHandleHeightPx()), -1));
+        }
+        page.column.addView(heading, new LinearLayout.LayoutParams(-1, splitHandleHeightPx()));
 
         FrameLayout panel = new FrameLayout(this);
         panel.addView(content, new FrameLayout.LayoutParams(
@@ -912,8 +953,15 @@ public class MainActivity extends Activity {
 
     // ------------------------------------------------------------- navigation
 
+    @Override public void onBackPressed() {
+        if (overlay != OVERLAY_NONE) setOverlay(OVERLAY_NONE);
+        else if (gamepadFullscreen) gamepadView.setFullscreen(false);
+        else super.onBackPressed();
+    }
+
     private void selectTab(int index) {
         if (index < 0 || index >= TAB_NAMES.length) return;
+        if (gamepadFullscreen && index != TAB_GAMEPAD) gamepadView.setFullscreen(false);
         boolean changed = currentTab != index;
         currentTab = index;
         oneHandMode = false;
@@ -922,6 +970,8 @@ public class MainActivity extends Activity {
         setOverlay(OVERLAY_NONE);
         applyModeVisibility();
         refreshChrome();
+        if (changed && index == TAB_GAMEPAD && gamepadView.getLayoutMode() == GamepadView.LAYOUT_XBOX)
+            gamepadView.setFullscreen(true);
         if (changed && !PointerSettings.fast() && android.animation.ValueAnimator.areAnimatorsEnabled()) {
             View page = pages[index];
             page.setAlpha(.78f);
@@ -1025,12 +1075,37 @@ public class MainActivity extends Activity {
             boolean selected = !oneHandMode && i == currentTab;
             tab.setTextColor(selected ? Ui.TEXT : Ui.TEXT_DIM);
             tab.setSelected(selected);
-            tab.setBackground(selected ? Ui.rounded(this, Ui.modeColor(i), 16) : null);
+            int accent = i == TAB_KEYBOARD ? Ui.KEYBOARD : 0xffd9d4ff;
+            tab.setBackground(selected ? Ui.rounded(this, accent, 16) : null);
             tab.setVisibility(oneHandMode ? View.GONE : View.VISIBLE);
         }
 
-        if (modePanel != null) modePanel.select(currentTab, gamepadFullscreen);
-        else if (contentFrame != null) contentFrame.setBackgroundColor(Ui.modeColor(currentTab));
+        boolean typing = currentTab == TAB_KEYBOARD;
+        if (modePanel != null) modePanel.select(currentTab, gamepadFullscreen || typing);
+        modeTitle.setVisibility(!landscape && typing ? View.VISIBLE : View.GONE);
+        if (!landscape) {
+            // Balance the two actions on the right, even for long connected device names.
+            int side = Math.round(96 * getResources().getDisplayMetrics().density);
+            int extra = Math.max(0, Math.min(dp(43),
+                    (getResources().getDisplayMetrics().widthPixels - 2 * side - dp(98)) / 2));
+            statusTitle.setTextSize(typing ? 15 : 18);
+            modeTitle.setSingleLine();
+            modeTitle.setPadding(0,0,extra,0);
+            LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) statusTitle.getLayoutParams();
+            lp.width = typing ? Math.max(dp(60),side-dp(18)+extra) : 0;
+            lp.weight = typing ? 0 : 1;
+            statusTitle.setLayoutParams(lp);
+            LinearLayout.LayoutParams title = (LinearLayout.LayoutParams) modeTitle.getLayoutParams();
+            title.width = 0;
+            title.weight = 1;
+            modeTitle.setLayoutParams(title);
+        }
+        if (currentTab == TAB_GAMEPAD && gamepadFullscreen && gamepadView.getLayoutMode() == GamepadView.LAYOUT_XBOX) root.setBackgroundColor(0xff141518);
+        else if (typing || currentTab == TAB_GAMEPAD) root.setBackgroundColor(Ui.BG);
+        else root.setBackground(Glass.background());
+        getWindow().setStatusBarColor(typing || currentTab == TAB_GAMEPAD ? Ui.BG : 0xfff7f9ff);
+        getWindow().setNavigationBarColor(typing || currentTab == TAB_GAMEPAD ? Ui.BG : 0xffe6efff);
+        if (padOptions != null) padOptions.setText(PointerSettings.speedLabel(this));
         refreshSwapPill();
         // Immersive gamepad hides the whole bar; keep it hidden after an orientation rebuild too.
         if (chrome != null) chrome.setVisibility(gamepadFullscreen ? View.GONE : View.VISIBLE);
@@ -1151,10 +1226,10 @@ public class MainActivity extends Activity {
                 .setTitle("使用说明")
                 .setMessage((pcMode ? "电脑模式 · Windows" : "平板模式 · Android")
                         + "\n\n连接设备\n点顶栏设备名管理连接，长按也可打开设备列表。右上角 ••• 可配对、切换模式、调整设置和查看更新。旋转图标长按恢复自动旋转。"
-                        + "\n\n键盘\n工具栏可切换 26 键、九键和电脑布局。九键点按选字母，长按发数字。中文转换由对方输入法完成。"
-                        + "\n\n触控板\n单指移动或点击，双指滚动或点按右键。顶部依次为数字、键盘、菜单、手势和灵敏度。右侧点按滚一格，按住箭头连滚，拖滑块滚动。"
+                        + "\n\n键盘\n竖屏点顶栏「键盘」切换模式。工具栏可切换 26 键、九键和电脑布局。九键点按选字母，长按发数字。中文转换由对方输入法完成。"
+                        + "\n\n触控板\n单指移动或点击，双指滚动或点按右键。三指轻点调多任务或电脑中键，左右滑切换应用。竖屏点右上方倍速可调手势、灵敏度或呼出小键盘。右侧点按滚一格，按住箭头连滚，拖滑块滚动。"
                         + "\n\n媒体\n中间播放或暂停，两侧切换曲目。快退和快进发送方向键，步长由播放器决定。音量中间点按静音。部分平板不支持亮度键。"
-                        + "\n\n手柄\n可改布局、映射和按键大小。Xbox 机身仅横屏显示，全屏可从右上角退出。"
+                        + "\n\n手柄\n可改布局、映射和按键大小。横屏 Xbox 点顶部中间的 ••• 可退出全屏、打开设置或映射。"
                         + "\n\n双手\n点顶栏互换触控区与按键区。竖屏键盘、触控板、媒体页都能拖动短横条调整比例，双击恢复默认。"
                         + "\n\n连接异常\n先检查蓝牙权限和连接目标。点错误状态重试，确认没有其他蓝牙键盘应用占用 HID。仍无响应时可在对方设备上忘记手机再配对。")
                 .setPositiveButton("知道了", null)
@@ -1283,6 +1358,20 @@ public class MainActivity extends Activity {
     }
 
     /** Gesture switches (v0.39.0): every switch that changes what the touch surface recognises. */
+    private void showPadOptions() {
+        String[] actions = {"灵敏度与滚轮", "触控板手势", "数字键盘", "浮层键盘", "发送菜单键", "更多设置"};
+        new AlertDialog.Builder(this).setTitle("触控板").setItems(actions,(dialog, i) -> {
+            switch (i) {
+                case 0: touchpadView.showSensitivityDialog(); break;
+                case 1: showGestureDialog(); break;
+                case 2: toggleOverlay(OVERLAY_NUMPAD); break;
+                case 3: toggleOverlay(OVERLAY_KEYBOARD); break;
+                case 4: hid.tapConsumer(HidConstants.CONSUMER_MENU); break;
+                case 5: showMoreSettingsDialog(); break;
+            }
+        }).show();
+    }
+
     private void showGestureDialog() {
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
@@ -1367,20 +1456,26 @@ public class MainActivity extends Activity {
                     refreshPads();
                 });
 
-        addSettingsLabel(box, "三指手势（平板：下滑=主页、上滑和左右=多任务；电脑：上=任务视图、下=显示桌面、左右=切窗口）");
+        addSettingsLabel(box, "三指轻点（电脑中键，平板多任务）");
+        addSettingsChoice(box, new String[]{"关", "开（默认）"}, PadGestures.threeTap(this) ? 1 : 0,
+                i -> PadGestures.setThreeTap(this,i == 1));
+        addSettingsLabel(box, "三指滑动（左右切换应用，上滑多任务，下滑回到桌面）");
         addSettingsChoice(box, new String[]{"关", "开（默认）"}, PadGestures.three() ? 1 : 0,
                 index -> {
                     PadGestures.setThree(this, index == 1);
                     refreshPads();
                 });
 
-        addSettingsLabel(box, "四指左右（电脑模式：切换虚拟桌面）");
+        addSettingsLabel(box, "四指左右滑动");
         addSettingsChoice(box, new String[]{"关（默认）", "开"}, PadGestures.four() ? 1 : 0,
                 index -> {
                     PadGestures.setFour(this, index == 1);
                     refreshPads();
                 });
 
+        addSettingsLabel(box, pcMode ? "电脑四指动作" : "平板四指动作");
+        addSettingsChoice(box, new String[]{pcMode ? "虚拟桌面" : "切换应用", "切换曲目"},
+                PadGestures.fourAction(this), i -> PadGestures.setFourAction(this,i));
         addSettingsLabel(box, "批量操作");
         addSettingsChoice(box, new String[]{"恢复默认手势", "全部关闭"}, -1, index -> {
             if (index == 0) {
@@ -1876,8 +1971,8 @@ public class MainActivity extends Activity {
         }
         // Debug/test hook: set the portrait touch-area / keyboard split without dragging.
         if (intent.hasExtra("kbsplit")) {
-            applyPortraitSplit(intent.getIntExtra("kbsplit", 58) / 100f);
-            prefs.edit().putFloat("kb_split", kbSplit).apply();
+            applyPortraitSplit(intent.getIntExtra("kbsplit", 42) / 100f);
+            prefs.edit().putFloat("kb_split_full", kbSplit).apply();
         }
         // Debug/test hook: set the docked touchpad / media panel heights without dragging.
         if (touchDock != null && intent.hasExtra("touchsplit")) {
@@ -1892,6 +1987,7 @@ public class MainActivity extends Activity {
         if (intent.hasExtra("tab")) {
             int tab = intent.getIntExtra("tab", TAB_KEYBOARD);
             if (tab >= 0 && tab < TAB_NAMES.length) {
+                if (gamepadFullscreen && tab != TAB_GAMEPAD) gamepadView.setFullscreen(false);
                 currentTab = tab;
                 oneHandMode = false;
                 thumbMode = false;

@@ -48,7 +48,7 @@ public class KeyboardView extends View {
     private static final long KEY_DEBOUNCE_MS = 30;
     private static final int TYPE_PAGE = 5;
     private static final int TYPE_TOGGLE = 6;
-    private static final int TYPE_LABEL = 7;
+    private static final int TYPE_ARROWS = 8;
 
     private static final class Key {
         final String label;
@@ -99,14 +99,13 @@ public class KeyboardView extends View {
     private final Paint chipFlashLabelPaint;
     private final Paint darkLabelPaint;
     private final Paint toolbarPaint;
-    private final Paint actionChipLabelPaint;
-    private final Paint actionChipStrokePaint;
+    private final Paint keyShadow = Ui.fill(0x267080a9);
+    private final Paint divider = Ui.fill(0x356c3b44);
     private Runnable touchpadAction;
     private Listener layoutListener;
     private int backgroundColor = Ui.BG;
     private int layout = LAYOUT_PHONE;
     private int page = PAGE_LETTERS;
-    private boolean toolbarWide;
     private final float pad;
     private final float gap;
     private final float radius;
@@ -154,23 +153,19 @@ public class KeyboardView extends View {
         super(context);
         this.hid = hid;
         this.simple = simple;
-        pad = Ui.dp(context, 6);
-        gap = Ui.dp(context, 5);
+        pad = Ui.dp(context, 4);
+        gap = Ui.dp(context, 3);
         radius = Ui.dp(context, 8);
         chipH = Ui.dp(context, 40);
-        toolbarH = Ui.dp(context, 44);
+        toolbarH = Ui.dp(context, 48);
         toolbarRadius = Ui.dp(context, 10);
         slop = Ui.dp(context, 9);
-        labelPaint = Ui.text(context, 17, Ui.TEXT);
+        labelPaint = Ui.text(context, 20, Ui.TEXT);
         chipLabelPaint = Ui.text(context, 11, Ui.TEXT_DIM);
         chipFlashLabelPaint = Ui.text(context, 11, Ui.BG);
         darkLabelPaint = Ui.text(context, 13, Ui.BG);
         toolbarPaint = Ui.text(context, 16, Ui.TEXT);
-        actionChipLabelPaint = Ui.text(context, 16, Ui.ACCENT);
-        actionChipStrokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        actionChipStrokePaint.setStyle(Paint.Style.STROKE);
-        actionChipStrokePaint.setColor(Ui.ACCENT);
-        actionChipStrokePaint.setStrokeWidth(Ui.dp(context, 1.5f));
+        divider.setStrokeWidth(Ui.dp(context,1));
         t9PanelPaint = Ui.fill(Ui.SURFACE_2);
         t9PickPaint = Ui.fill(Ui.ACCENT);
         t9StrokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -412,27 +407,25 @@ public class KeyboardView extends View {
         for (int i = 0; i < home.length; i++) {
             r2.add(key(String.valueOf("asdfghjkl".charAt(i)), home[i]));
         }
-        r2.add(key("⌫", HidConstants.KEY_BACKSPACE, 1.5f));
         row(1f, r2);
 
         List<Key> r3 = new ArrayList<>();
-        r3.add(mod("Shift", HidConstants.MOD_LEFT_SHIFT, 1.5f));
+        r3.add(mod("⇧", HidConstants.MOD_LEFT_SHIFT, 1.5f));
         int[] bottom = {HidConstants.KEY_Z, HidConstants.KEY_X, HidConstants.KEY_C,
                 HidConstants.KEY_V, HidConstants.KEY_B, HidConstants.KEY_N,
                 HidConstants.KEY_M};
         for (int i = 0; i < bottom.length; i++) {
             r3.add(key(String.valueOf("zxcvbnm".charAt(i)), bottom[i]));
         }
-        r3.add(key(",", HidConstants.KEY_COMMA));
-        r3.add(key(".", HidConstants.KEY_DOT));
+        r3.add(key("⌫", HidConstants.KEY_BACKSPACE, 1.5f));
         row(1f, r3);
 
         List<Key> r4 = new ArrayList<>();
         r4.add(pageKey("符号", PAGE_SYMBOLS, 1.3f));
         r4.add(key(",", HidConstants.KEY_COMMA));
-        r4.add(key("Space", HidConstants.KEY_SPACE, 4.2f));
+        r4.add(key("空格", HidConstants.KEY_SPACE, 4.2f));
         r4.add(key(".", HidConstants.KEY_DOT));
-        r4.add(key("Enter", HidConstants.KEY_ENTER, 1.8f));
+        r4.add(key("回车", HidConstants.KEY_ENTER, 1.8f));
         row(1.05f, r4);
     }
 
@@ -570,11 +563,6 @@ public class KeyboardView extends View {
         row(1f, r4);
     }
 
-    private String layoutLabel() {
-        if (layout == LAYOUT_COMPUTER) return "电脑布局";
-        return layout == LAYOUT_PHONE_T9 ? "手机九键" : "手机布局";
-    }
-
     @Override
     protected void onSizeChanged(int w, int h, int ow, int oh) {
         super.onSizeChanged(w, h, ow, oh);
@@ -599,15 +587,11 @@ public class KeyboardView extends View {
 
     private void layoutToolbar() {
         toolbar.clear();
-        toolbarWide = getWidth() > getHeight() * 1.2f;
-        if (toolbarWide) {
-            toolbar.add(new Key("切换布局", TYPE_TOGGLE, 0, 0, 0, 1.0f));
-            toolbar.add(new Key("", TYPE_LABEL, 0, 0, 0, 1.7f));
-            toolbar.add(new Key("触控板", TYPE_ACTION, 0, 0, 0, 1.0f));
-        } else {
-            toolbar.add(new Key("切换布局", TYPE_TOGGLE, 0, 0, 0, 1.05f));
-            toolbar.add(new Key("触控板", TYPE_ACTION, 0, 0, 0, 1.0f));
-        }
+        toolbar.add(new Key(layout == LAYOUT_PHONE ? "26 键 ▾" : layout == LAYOUT_PHONE_T9 ? "9 键 ▾" : "电脑 ▾", TYPE_TOGGLE, 0, 0, 0, 1.4f));
+        toolbar.add(new Key("Ctrl", TYPE_MOD, 0, HidConstants.MOD_LEFT_CTRL, 0, 1));
+        toolbar.add(new Key("Alt", TYPE_MOD, 0, HidConstants.MOD_LEFT_ALT, 0, 1));
+        toolbar.add(new Key("方向", TYPE_ARROWS, 0, 0, 0, 1));
+        toolbar.add(new Key("触控板", TYPE_ACTION, 0, 0, 0, 1.4f));
         int n = toolbar.size();
         float usable = getWidth() - pad * 2 - gap * (n - 1);
         float totalWeight = 0;
@@ -644,9 +628,11 @@ public class KeyboardView extends View {
             float rowH = unitH * rowWeights.get(r);
             float units = 0;
             for (Key k : rowKeys) units += k.weight;
-            float usable = getWidth() - pad * 2 - gap * (rowKeys.size() - 1);
+            float indent = layout == LAYOUT_PHONE && page == PAGE_LETTERS && r == 2
+                    ? (getWidth() - 2 * pad + gap) / 20 : 0;
+            float usable = getWidth() - 2 * (pad + indent) - gap * (rowKeys.size() - 1);
             float u = usable / units;
-            float x = pad;
+            float x = pad + indent;
             for (Key k : rowKeys) {
                 float kw = u * k.weight;
                 k.rect.set(x, y, x + kw, y + rowH);
@@ -659,33 +645,15 @@ public class KeyboardView extends View {
     @Override
     protected void onDraw(Canvas canvas) {
         canvas.drawColor(backgroundColor);
-        float subOffset = Ui.dp(getContext(), 9);
-        for (Key k : toolbar) {
-            if (k.type == TYPE_LABEL) {
-                drawFitted(canvas, "当前：" + layoutLabel(), k.rect.centerX(), k.rect.centerY(),
-                        chipLabelPaint, k.rect.width() - Ui.dp(getContext(), 6));
-                continue;
-            }
-            boolean flash = k == flashChip;
-            canvas.drawRoundRect(k.rect, toolbarRadius, toolbarRadius,
-                    flash ? chipFlashPaint : chipPaint);
-            if (k.type == TYPE_ACTION && !flash) {
-                canvas.drawRoundRect(k.rect, toolbarRadius, toolbarRadius, actionChipStrokePaint);
-            }
-            float maxW = k.rect.width() - Ui.dp(getContext(), 6);
-            if (k.type == TYPE_TOGGLE) {
-                if (toolbarWide) {
-                    drawFitted(canvas, k.label, k.rect.centerX(), k.rect.centerY(),
-                            toolbarPaint, maxW);
-                } else {
-                    drawFitted(canvas, k.label, k.rect.centerX(), k.rect.centerY() - subOffset,
-                            toolbarPaint, maxW);
-                    drawFitted(canvas, "当前：" + layoutLabel(), k.rect.centerX(),
-                            k.rect.centerY() + subOffset, chipLabelPaint, maxW);
-                }
-            } else {
-                drawFitted(canvas, k.label, k.rect.centerX(), k.rect.centerY(),
-                        flash ? chipFlashLabelPaint : actionChipLabelPaint, maxW);
+        if (!toolbar.isEmpty()) {
+            canvas.drawRoundRect(0,pad,getWidth(),pad+toolbarH,toolbarRadius,toolbarRadius,chipPaint);
+            for (Key k : toolbar) {
+                boolean flash = k == flashChip || (k.type == TYPE_MOD && (latchMods & k.modBit) != 0);
+                if (flash) canvas.drawRoundRect(k.rect, toolbarRadius, toolbarRadius,chipFlashPaint);
+                if (k != toolbar.get(0)) canvas.drawLine(k.rect.left - gap/2,pad+toolbarH*.25f,
+                        k.rect.left - gap/2,pad+toolbarH*.75f,divider);
+                drawFitted(canvas,k.label,k.rect.centerX(),k.rect.centerY(),
+                        flash ? darkLabelPaint : toolbarPaint,k.rect.width()-gap*2);
             }
         }
         for (Key k : chips) {
@@ -699,9 +667,14 @@ public class KeyboardView extends View {
         float darkBase = darkLabelPaint.getTextSize();
         float minKeyLabel = Ui.dp(getContext(), 7);
         for (Key k : keys) {
-            boolean latched = k.type == TYPE_MOD && (latchMods & k.modBit) != 0;
+            boolean latched = (k.type == TYPE_MOD && (latchMods & k.modBit) != 0)
+                    || (layout == LAYOUT_PHONE && k.usage == HidConstants.KEY_ENTER && k != activeKey);
             boolean pressed = k == activeKey;
             Paint fill = latched ? modPaint : (pressed ? keyDownPaint : keyPaint);
+            if (!pressed && !simple && layout == LAYOUT_PHONE) {
+                canvas.drawRoundRect(k.rect.left,k.rect.top+gap*.5f,k.rect.right,k.rect.bottom+gap*.5f,
+                        radius,radius,keyShadow);
+            }
             canvas.drawRoundRect(k.rect, radius, radius, fill);
             if (k.letters != null) {
                 float lift = Ui.dp(getContext(), 9);
@@ -824,7 +797,7 @@ public class KeyboardView extends View {
     }
 
     /**
-     * Exact hit first, then the nearest key within {@link #slop}. Keys are separated by a 5 dp gap
+     * Exact hit first, then the nearest key within {@link #slop}. Keys are separated by a small gap
      * and thumbs regularly land in it; without the fallback that tap simply did nothing.
      */
     private Key hit(float x, float y) {
@@ -953,7 +926,8 @@ public class KeyboardView extends View {
                             + " rect=" + Math.round(k.rect.left) + "," + Math.round(k.rect.top)
                             + "," + Math.round(k.rect.right) + "," + Math.round(k.rect.bottom));
                 }
-                performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
+                if (k.type != TYPE_KEY && k.type != TYPE_SYM && k.type != TYPE_CHIP)
+                    performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
                 switch (k.type) {
                     case TYPE_TOGGLE:
                         layout = nextLayout(layout);
@@ -961,11 +935,22 @@ public class KeyboardView extends View {
                         rebuild();
                         if (layoutListener != null) layoutListener.onLayoutChanged(layout);
                         return true;
-                    case TYPE_LABEL:
-                        return true;
                     case TYPE_PAGE:
                         page = k.usage;
                         rebuild();
+                        return true;
+                    case TYPE_ARROWS:
+                        android.widget.PopupMenu menu = new android.widget.PopupMenu(getContext(), this, android.view.Gravity.CENTER_HORIZONTAL);
+                        int[] arrows = {HidConstants.KEY_LEFT, HidConstants.KEY_UP, HidConstants.KEY_DOWN, HidConstants.KEY_RIGHT};
+                        String[] names = {"←  向左", "↑  向上", "↓  向下", "→  向右"};
+                        for (int i = 0; i < names.length; i++) menu.getMenu().add(0,i,i,names[i]);
+                        menu.setOnMenuItemClickListener(item -> {
+                            hid.tapCombo(latchMods, arrows[item.getItemId()]);
+                            latchMods = 0;
+                            invalidate();
+                            return true;
+                        });
+                        menu.show();
                         return true;
                     case TYPE_ACTION:
                         flashChip = k;
@@ -979,6 +964,7 @@ public class KeyboardView extends View {
                     case TYPE_CHIP:
                         flashChip = k;
                         hid.tapCombo(k.chipMods, k.usage);
+                        performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
                         handler.postDelayed(() -> {
                             flashChip = null;
                             invalidate();
@@ -994,6 +980,7 @@ public class KeyboardView extends View {
                     default: {
                         if (k.type == TYPE_KEY && k.letters != null && layout == LAYOUT_PHONE_T9) {
                             beginT9(k, e.getX());
+                            performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
                             return true;
                         }
                         long now = SystemClock.uptimeMillis();
@@ -1006,6 +993,7 @@ public class KeyboardView extends View {
                         activeKey = k;
                         int mods = k.type == TYPE_SYM ? (latchMods | k.chipMods) : latchMods;
                         hid.keyboardPress(mods, k.usage);
+                        performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
                         latchMods = 0;
                         invalidate();
                         return true;

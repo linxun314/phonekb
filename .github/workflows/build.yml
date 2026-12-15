@@ -39,7 +39,7 @@ jobs:
 
       - name: Check media layouts and release channels
         run: |
-          javac --release 17 -d build/checks app/src/main/java/com/phonekb/{ReleaseVersion,MediaLayout}.java tools/PhoneKbChecks.java
+          javac --release 17 -d build/checks app/src/main/java/com/phonekb/{ReleaseVersion,MediaLayout,XboxLayout}.java tools/PhoneKbChecks.java
           java -cp build/checks com.phonekb.PhoneKbChecks
 
       - name: Build with Gradle

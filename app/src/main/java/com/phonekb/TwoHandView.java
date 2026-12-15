@@ -63,6 +63,7 @@ public class TwoHandView extends View {
 
     public TwoHandView(Context context, HidManager hid) {
         super(context);
+        glass = new Glass(getResources().getDisplayMetrics().density);
         this.hid = hid;
         pad = new PadController(this, hid);
         for (int i = 0; i < buttons.length; i++) buttons[i] = new RectF();
@@ -167,11 +168,13 @@ public class TwoHandView extends View {
         }
     }
 
+    private final Glass glass;
+
     @Override
     protected void onDraw(Canvas canvas) {
         super.onDraw(canvas);
         Paint icon = hid.isConnected() ? iconPaint : iconDimPaint;
-        canvas.drawRoundRect(padRect, cardRadius, cardRadius, cardPaint);
+        glass.panel(canvas, padRect, cardRadius, false);
         Ui.textCenter(canvas, "触控区", padRect.centerX(), padRect.centerY() - Ui.dp(getContext(), 14), hintPaint);
         Ui.textCenter(canvas, "单指移动 · 点击=左键 · 双指滚动", padRect.centerX(),
                 padRect.centerY() + Ui.dp(getContext(), 14), hintPaint);
@@ -184,7 +187,7 @@ public class TwoHandView extends View {
             if (i == B_NUMPAD && overlay == ControlPadView.OVERLAY_NUMPAD) fill = pressPaint;
             else if (i == B_KEYBOARD && overlay == ControlPadView.OVERLAY_KEYBOARD) fill = pressPaint;
             else if (down) fill = pressPaint;
-            canvas.drawRoundRect(rect, keyRadius, keyRadius, fill);
+            glass.panel(canvas, rect, keyRadius, fill == pressPaint);
             switch (i) {
                 case B_BACK:
                     Icons.draw(canvas, Icons.BACK, iconBox(rect), icon);
@@ -285,6 +288,22 @@ public class TwoHandView extends View {
     private void clearPressed() {
         pointerButton.clear();
         invalidate();
+    }
+
+    void cancelInput() {
+        pad.cancel();
+        padActive = false;
+        clearPressed();
+    }
+
+    @Override protected void onVisibilityChanged(View changedView, int visibility) {
+        super.onVisibilityChanged(changedView, visibility);
+        if (visibility != VISIBLE && pad != null) cancelInput();
+    }
+
+    @Override protected void onDetachedFromWindow() {
+        cancelInput();
+        super.onDetachedFromWindow();
     }
 
     @Override

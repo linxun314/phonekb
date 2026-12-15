@@ -49,13 +49,14 @@ public class MediaView extends View {
     }
 
     private final HidManager hid;
-    private final Paint ink = Ui.fill(Ui.TEXT);
+    private final Paint ink = Ui.fill(Glass.INK);
     private final Paint pink = Ui.fill(Ui.MEDIA);
     private final Paint active = Ui.fill(Ui.ACCENT);
-    private final Paint stroke = Ui.fill(Ui.TEXT);
+    private final Paint stroke = Ui.fill(Glass.INK);
     private final Paint digits;
     private final RectF glyph = new RectF();
-    private final android.graphics.Path wave = new android.graphics.Path();
+    private final Glass glass;
+    private final RectF panel = new RectF();
     private final float unit;
 
     private static final int BAR_PLAY = 1;
@@ -125,7 +126,8 @@ public class MediaView extends View {
         super(context);
         this.hid = hid;
         unit = getResources().getDisplayMetrics().density;
-        digits = Ui.text(context, 19, Ui.TEXT);
+        glass = new Glass(unit);
+        digits = Ui.text(context, 19, Glass.INK);
         digits.setFakeBoldText(true);
         stroke.setStyle(Paint.Style.STROKE);
         stroke.setStrokeCap(Paint.Cap.ROUND);
@@ -225,34 +227,23 @@ public class MediaView extends View {
         float radius = Math.min(play.width(), play.height()) * .45f;
         float y = play.centerY();
         if (toolpadRow) symbol(c, toolpadRect, Icons.PAD, 36, pressedToolpad ? active : ink);
-        float waveTop = toolpadRow ? toolpadRect.bottom : 0;
-        float free = play.top - waveTop;
-        if (free > 38 * unit) {
-            float w = toolpadRow ? getWidth() : getWidth() * .49f;
-            float center = waveTop + free * .50f;
-            float amplitude = Math.min(18 * unit, free * .22f);
-            stroke.setStrokeWidth(unit);
-            for (int i = -1; i <= 1; i++) {
-                float baseline = center + amplitude * i;
-                wave.rewind();
-                wave.moveTo(w*.06f, baseline);
-                wave.cubicTo(w*.38f,baseline - amplitude*3,w*.62f,baseline + amplitude*3,w*.94f,baseline);
-                c.drawPath(wave, stroke);
-            }
-        }
         for (int i = 0; i < BAR_COUNT; i++) {
-            Paint color = pressedBar == i ? active : ink;
             float x = barAreas[i].centerX();
-            if (i == BAR_PLAY) c.drawCircle(x,y,radius,color);
-            float s = Math.min(barAreas[i].width() / 2, radius * .74f);
+            float r = i == BAR_PLAY ? radius : Math.min(barAreas[i].width() * .44f, radius * .61f);
+            glass.disc(c,x,y,r,pressedBar == i);
+            float s = r * (i == BAR_PLAY ? .43f : .62f);
             glyph.set(x-s, y-s, x+s, y+s);
-            Icons.draw(c, i == BAR_PLAY ? Icons.PLAY : i == BAR_PREV ? Icons.PREV : Icons.NEXT,
-                    glyph, i == BAR_PLAY ? pink : color);
+            Icons.draw(c, i == BAR_PLAY ? Icons.PLAY : i == BAR_PREV ? Icons.PREV : Icons.NEXT, glyph, ink);
         }
         for (int i=0; i<2; i++) drawSkip(c, pillAreas[i], i);
-        rocker(c, 1, 0, Icons.SPEAKER, 2);
-        if (pcMode) rocker(c, 6, 8, Icons.PLAY_PAUSE, 7);
-        else rocker(c, 5, 6, Icons.SUN, -1);
+        panel.set(keys[1].rect.left,keys[1].rect.top,keys[0].rect.right,keys[6].rect.bottom);
+        glass.panel(c,panel,Math.min(panel.height() / 4, 30*unit),false);
+        stroke.setColor(0xddffffff);
+        stroke.setStrokeWidth(unit);
+        c.drawLine(panel.left+16*unit,panel.centerY(),panel.right-16*unit,panel.centerY(),stroke);
+        drawKey(c,1); drawKey(c,2); drawKey(c,0);
+        if (pcMode) { drawKey(c,6); drawKey(c,7); drawKey(c,8); }
+        else { drawKey(c,5); drawKey(c,6); }
         for (int i : pcMode ? PC_TOOLS : PAD_TOOLS) {
             Key key = keys[i];
             if (pressed.containsValue(key)) c.drawCircle(key.rect.centerX(), key.rect.centerY(), 20*unit, pink);
@@ -262,34 +253,19 @@ public class MediaView extends View {
 
     private static final int[] PC_TOOLS = {3,4,5,9}, PAD_TOOLS = {3,4,7,8,9};
 
-    private void rocker(Canvas c, int left, int right, int icon, int middle) {
-        RectF a = keys[left].rect, b = keys[right].rect;
-        float r = Math.min(38*unit, a.height()*.41f), y = a.centerY();
-        boolean down = pressed.containsValue(keys[left]) || pressed.containsValue(keys[right])
-                || (middle >= 0 && pressed.containsValue(keys[middle]));
-        c.drawRoundRect(a.left, y-r, b.right, y+r, r,r, down ? active : ink);
-        float x = (a.left + b.right) / 2;
-        glyph.set(x-r,y-r,x+r,y+r);
-        Icons.draw(c,icon,glyph,pink);
-        if (pcMode && middle == 7) {
-            symbol(c,a,Icons.PREV,42,pink);
-            symbol(c,b,Icons.NEXT,42,pink);
-        } else {
-            float offset = (b.right - a.left) / 3;
-            float tick = Math.min(12*unit,r*.42f);
-            pink.setStrokeWidth(4*unit);
-            pink.setStrokeCap(Paint.Cap.ROUND);
-            c.drawLine(x-offset-tick,y,x-offset+tick,y,pink);
-            c.drawLine(x+offset-tick,y,x+offset+tick,y,pink);
-            c.drawLine(x+offset,y-tick,x+offset,y+tick,pink);
-        }
+    private void drawKey(Canvas c, int slot) {
+        Key key = keys[slot];
+        boolean held = pressed.containsValue(key);
+        if (held) glass.panel(c,key.rect,18*unit,true);
+        symbol(c,key.rect,key.icon,38,held ? active : ink);
     }
 
     private void drawSkip(Canvas c, RectF area, int i) {
-        float r = Math.min(26 * unit, Math.min(area.width(),area.height()) * .34f);
+        float r = Math.min(20 * unit, Math.min(area.width(),area.height()) * .24f);
         float x = area.centerX(), y = area.centerY();
-        stroke.setStrokeWidth(r*.13f);
-        stroke.setColor(i == pressedPill ? Ui.ACCENT : Ui.TEXT);
+        glass.disc(c,x,y,r*1.82f,pressedPill == i);
+        stroke.setStrokeWidth(r*.105f);
+        stroke.setColor(i == pressedPill ? Ui.ACCENT : Glass.INK);
         c.save();
         c.translate(x,y);
         if (i == PILL_BACK) c.scale(-1,1);

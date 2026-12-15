@@ -32,7 +32,7 @@ public class SplitHandleView extends View {
     private final Paint valuePaint;
 
     private Listener listener;
-    private float share = 0.58f;
+    private float share = 0.42f;
     private boolean dragging;
     private boolean dockMode;
     private float minShare = 0.30f;
@@ -74,9 +74,9 @@ public class SplitHandleView extends View {
     }
 
     private static boolean isSnap(float v) {
-        return Math.abs(v - 0.48f) < SNAP_TOLERANCE
-                || Math.abs(v - 0.58f) < SNAP_TOLERANCE
-                || Math.abs(v - 0.62f) < SNAP_TOLERANCE;
+        return Math.abs(v - 0.38f) < SNAP_TOLERANCE
+                || Math.abs(v - 0.42f) < SNAP_TOLERANCE
+                || Math.abs(v - 0.50f) < SNAP_TOLERANCE;
     }
 
     private float baseline(float cy, Paint paint) {

@@ -96,7 +96,22 @@ public final class PadGestures {
     public static void setFour(Context context, boolean value) { four = value; put(context, K_FOUR, value); }
 
     /** Puts every switch back to its factory value. */
+    private static final String K_TAP = "pg_three_tap", K_PC_ACTION = "pg_four_pc", K_PAD_ACTION = "pg_four_pad";
+    public static boolean threeTap(Context c) {
+        return on && c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(K_TAP, true);
+    }
+    public static void setThreeTap(Context c, boolean enabled) { put(c,K_TAP,enabled); }
+    public static int fourAction(Context c) {
+        return c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getInt(pcMode(c) ? K_PC_ACTION : K_PAD_ACTION,0);
+    }
+    public static void setFourAction(Context c, int action) {
+        c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                .putInt(pcMode(c) ? K_PC_ACTION : K_PAD_ACTION,action).apply();
+    }
+
     public static void resetAll(Context context) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                .remove(K_PC_ACTION).remove(K_PAD_ACTION).remove(K_TAP).apply();
         setOn(context, true);
         setTapDrag(context, true);
         setDragLock(context, true);

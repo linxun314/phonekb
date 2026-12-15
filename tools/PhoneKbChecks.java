@@ -32,7 +32,39 @@ public final class PhoneKbChecks {
         }
     }
 
+    private static void gamepad(float w, float h, float pad, float buttons) {
+        XboxLayout g = new XboxLayout();
+        g.arrange(w,h,pad,buttons);
+        String msg = w + "x" + h + " pad=" + pad + " buttons=" + buttons;
+        float upper = g.top + g.row, lower = upper + 6 + g.row;
+        float arm = 1.5f * g.cell, diamond = g.face + g.reach;
+        check(g.ly < g.dy && g.fy < g.ry, "thumb heights " + msg);
+        check(g.lx > g.stick && g.lx + g.stick < g.dx - arm
+                && g.dx + arm < g.rx - g.stick && g.rx + g.stick < g.fx - diamond
+                && g.fx + diamond < w, "thumb lanes " + msg);
+        check(g.reach * Math.sqrt(2) > 2*g.face, "diamond " + msg);
+        check(g.ly - g.stick > upper && g.fy - diamond > upper
+                && g.ry - g.stick > lower && g.dy - arm > lower, "top " + msg);
+        check(g.ly + g.stick <= h && g.ry + g.stick <= h
+                && g.dy + arm <= h && g.fy + diamond <= h, "bottom " + msg);
+        check(w*.035f + 2*g.shoulder + 7 < w/2 - 42, "menu " + msg);
+        if (w >= 568 && h >= 272) {
+            check(Math.min(g.shoulder,g.menu) >= 48 && g.row >= 48 && 2*g.stick >= 48
+                    && 2*g.face >= 48 && g.cell >= 48, "small target " + msg);
+        }
+    }
+
     public static void main(String[] args) {
+        int gamepads = 0;
+        for (int w : new int[]{480,568,640,720,800,872,926,1080,1280})
+            for (int h : new int[]{220,240,272,280,320,360,393,420,480,540,720})
+                if (w > h*1.2f)
+                    for (float pad : new float[]{.6f,1f,1.4f,2f})
+                        for (float buttons : new float[]{.6f,1f,1.4f,2f}) {
+                            gamepad(w,h,pad,buttons);
+                            gamepads++;
+                        }
+        System.out.println("Gamepad geometry passed: " + gamepads + " layouts");
         int count = 0;
         for (boolean pc : new boolean[] {false, true}) {
             for (int w : new int[] {240, 260, 294, 323, 360, 420, 540, 720})
