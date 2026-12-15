@@ -29,7 +29,7 @@ import java.util.concurrent.atomic.AtomicInteger;
  * mouse report id 3) so that a host which cached that app's descriptor still
  * decodes our reports correctly.</p>
  */
-public final class HidManager {
+public final class HidManager implements PadController.Output {
     private static final String TAG = "PhoneKB-HID";
     /** Set to true only while debugging: per-report logging costs latency. */
     private static final boolean DEBUG = false;
@@ -911,7 +911,9 @@ public final class HidManager {
                 queuedHat = data[0];
                 if (buttonEdge) pendingReports.remove(reportId);
             }
-            if (buttonEdge || reportId == HidConstants.REPORT_KEYBOARD || reportId == HidConstants.REPORT_CONSUMER) {
+            // Wheel deltas and button edges are events. Replacing them with the newest
+            // mouse packet can lose a notch or overwrite a press with its release.
+            if (buttonEdge || reportId == HidConstants.REPORT_MOUSE || reportId == HidConstants.REPORT_KEYBOARD || reportId == HidConstants.REPORT_CONSUMER) {
                 while (edgeReports.size() >= EDGE_QUEUE_MAX) edgeReports.pollFirst();
                 edgeReports.addLast(new EdgeReport(reportId, data));
             } else {
@@ -1026,6 +1028,8 @@ public final class HidManager {
     /** Keyboard payloads are only two bytes, so their content (mods, usage) is logged instead. */
     private static String payloadOf(int reportId, byte[] data) {
         if (data == null) return "";
+        if (reportId==HidConstants.REPORT_MOUSE && data.length>=4)
+            return " buttons="+(data[0]&255)+" wheel="+data[3];
         if (reportId == HidConstants.REPORT_KEYBOARD && data.length >= 2) {
             return " key=" + (data[0] & 0xFF) + "," + (data[1] & 0xFF);
         }

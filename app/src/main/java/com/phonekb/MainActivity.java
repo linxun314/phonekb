@@ -302,7 +302,7 @@ public class MainActivity extends Activity {
         }
 
         footer = new TextView(this);
-        footer.setText("PhoneKB v0.55.0 · 蓝牙 HID · 平板 / 电脑 · 键盘 / 触控板 / 媒体 / 手柄");
+        footer.setText("PhoneKB v0.56.0 · 蓝牙 HID · 平板 / 电脑 · 键盘 / 触控板 / 媒体 / 手柄");
         footer.setTextColor(Ui.TEXT_DIM);
         footer.setTextSize(11);
         footer.setGravity(Gravity.CENTER);
@@ -1933,6 +1933,7 @@ public class MainActivity extends Activity {
                 if (hid != null) hid.disconnectCurrent();
             }, ms);
         }
+        if (intent.getIntExtra("padcheck",0)==1) PadProbe.check(this);
         if (intent.hasExtra("mousetest")) {
             int ms = intent.getIntExtra("mousetest", 0);
             if (ms < 1000) ms = 4000;

@@ -35,7 +35,7 @@ public class ControlPadView extends View {
     private static final int PRESS_SCROLL_DOWN = 6;
     private static final int PRESS_MENU = 7;
 
-    private final HidManager hid;
+    private final PadController.Output hid;
     private final PadController pad;
     private final boolean compact;
     private final StripOptions options;
@@ -202,7 +202,7 @@ public class ControlPadView extends View {
      * @param padOnly draws only the big trackpad card (no scroll column, no bottom nav,
      *                no left toggles). Used as the top half of the portrait keyboard page.
      */
-    public ControlPadView(Context context, HidManager hid, boolean compact, boolean padOnly) {
+    public ControlPadView(Context context, PadController.Output hid, boolean compact, boolean padOnly) {
         super(context);
         this.hid = hid;
         this.compact = compact;

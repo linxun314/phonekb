@@ -57,7 +57,35 @@ public final class PadController {
     private static final int DIR_RIGHT = 3;
 
     private final View view;
-    private final HidManager hid;
+    interface Output {
+        default boolean clickOnDown() { return PointerSettings.clickDown(); }
+        void mouseButtons(int buttons);
+        void mouseClick(int buttons);
+        void mouseWheel(int steps);
+        void mouseMove(int x,int y,long time);
+        void tapCombo(int mods,int key);
+        void tapConsumer(int key);
+        boolean keyboardPress(int mods,int key);
+        void keyboardRelease();
+    }
+    private final Output hid;
+    private boolean waitingForLeft;
+    private static final int CHORD_MS = 75;
+    private final Runnable confirmLeft = this::pressPendingLeft;
+
+    private void pressPendingLeft() {
+        if (!waitingForLeft || maxPointers!=1) return;
+        waitingForLeft=false;
+        handler.removeCallbacks(confirmLeft);
+        hid.mouseButtons(MOUSE_LEFT);
+        pressedDown=true;
+        if (tapDragging) haptic();
+    }
+
+    private void cancelPendingLeft() {
+        handler.removeCallbacks(confirmLeft);
+        waitingForLeft=false;
+    }
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final float slop;
     private final float tapDragSlop;
@@ -152,7 +180,7 @@ public final class PadController {
         }
     };
 
-    public PadController(View view, HidManager hid) {
+    public PadController(View view, Output hid) {
         this.view = view;
         this.hid = hid;
         Context context = view.getContext();
@@ -358,6 +386,7 @@ public final class PadController {
         switch (e.getActionMasked()) {
             case MotionEvent.ACTION_DOWN: {
                 stopFling();
+                cancelPendingLeft();
                 if (palmSized(e, 0)) {
                     mode = MODE_IGNORE;
                     return true;
@@ -385,24 +414,16 @@ public final class PadController {
                 lastScrollY = e.getY();
                 scrollVel = 0f;
                 handler.removeCallbacks(beginDrag);
-                boolean nearLastTap = PadGestures.tapDrag() && !PointerSettings.clickDown()
+                boolean nearLastTap = PadGestures.tapDrag() && !hid.clickOnDown()
                         && lastTapUpAt > 0
                         && downTime - lastTapUpAt < TAP_DRAG_WINDOW_MS
                         && Math.hypot(downX - lastTapX, downY - lastTapY) < tapDragSlop;
-                if (PointerSettings.clickDown()) {
-                    // Click on press instead of release: the host sees the button a whole tap
-                    // duration earlier. The button stays held until the finger lifts, so dragging
-                    // still works and nothing can get stuck.
-                    hid.mouseButtons(MOUSE_LEFT);
-                    pressedDown = true;
-                } else if (nearLastTap) {
-                    // Tap-and-drag: a second tap that starts moving drags without waiting for the
-                    // long press, which is how every laptop trackpad behaves.
-                    mode = MODE_DRAG;
-                    tapDragging = true;
-                    hid.mouseButtons(MOUSE_LEFT);
-                    pressedDown = true;
-                    haptic();
+                if (hid.clickOnDown() || nearLastTap) {
+                    // Reserve a short chord window before committing an irreversible left press.
+                    tapDragging = nearLastTap;
+                    if (nearLastTap) mode = MODE_DRAG;
+                    waitingForLeft = true;
+                    handler.postDelayed(confirmLeft,CHORD_MS);
                 } else {
                     handler.postDelayed(beginDrag, PointerSettings.longPressMs());
                 }
@@ -410,11 +431,17 @@ public final class PadController {
             }
             case MotionEvent.ACTION_POINTER_DOWN: {
                 if (mode == MODE_IGNORE) return true;
-                if (mode == MODE_DRAG && !tapDragging) {
-                    // A second finger aborts a long-press drag instead of mixing both gestures.
-                    return true;
-                }
-                if (mode == MODE_PAD) {
+                if (mode == MODE_PAD || mode == MODE_DRAG) {
+                    if (e.getPointerCount()==2) {
+                        cancelPendingLeft();
+                        if (pressedDown) hid.mouseButtons(0);
+                        pressedDown = tapDragging = false;
+                        mode = MODE_PAD;
+                        lastTapUpAt = 0;
+                        // Allow scrolling after a drag without converting the drag into a right tap.
+                        moved = moved && e.getEventTime()-e.getDownTime()>=TAP_MAX_MS;
+                        scrolled = false;
+                    }
                     maxPointers = Math.max(maxPointers, e.getPointerCount());
                     handler.removeCallbacks(beginDrag);
                     lastX = e.getX(0);
@@ -439,6 +466,10 @@ public final class PadController {
                 if (mode == MODE_LOCKED) return true;
                 if (mode == MODE_NONE) return false;
                 final long eventTime = e.getEventTime();
+                if (waitingForLeft) {
+                    if (Math.hypot(e.getX()-downX,e.getY()-downY)<slop) return true;
+                    pressPendingLeft();
+                }
                 if (mode == MODE_DRAG) {
                     dragMove(e, eventTime);
                     return true;
@@ -477,6 +508,8 @@ public final class PadController {
             case MotionEvent.ACTION_POINTER_UP: {
                 if (mode == MODE_IGNORE) return true;
                 if (mode == MODE_PAD) {
+                    // Some devices deliver the last movement only with the first pointer up.
+                    if (maxPointers==2 && twoGesture==TWO_UNDECIDED) twoFingerMove(e,e.getEventTime());
                     releaseModifiers();
                     if (pressedDown) {
                         hid.mouseButtons(0);
@@ -487,7 +520,7 @@ public final class PadController {
                         else switchApp(DIR_LEFT);
                         haptic();
                     } else if (!moved && !scrolled && maxPointers == 2
-                            && System.currentTimeMillis() - downTime < TAP_MAX_MS) {
+                            && e.getEventTime() - twoStartAt < TAP_MAX_MS) {
                         hid.mouseClick(MOUSE_RIGHT);
                         scrolled = true;
                         haptic();
@@ -502,6 +535,14 @@ public final class PadController {
                 handler.removeCallbacks(beginDrag);
                 if (mode == MODE_IGNORE) {
                     mode = MODE_NONE;
+                    return true;
+                }
+                if (waitingForLeft) {
+                    cancelPendingLeft();
+                    hid.mouseClick(MOUSE_LEFT);
+                    recordTap(downX,downY);
+                    tapDragging=false;
+                    mode=MODE_NONE;
                     return true;
                 }
                 if (mode == MODE_DRAG) {
@@ -523,7 +564,7 @@ public final class PadController {
                 if (mode == MODE_PAD) {
                     long held = System.currentTimeMillis() - downTime;
                     boolean tap = !moved && !scrolled && held < TAP_MAX_MS;
-                    if (PointerSettings.clickDown()) {
+                    if (hid.clickOnDown()) {
                         // Press already sent the click; release just lets the button go.
                         hid.mouseButtons(0);
                     } else if (tap) {
@@ -635,6 +676,11 @@ public final class PadController {
         scrollVel = scrollVel * 0.6f + (dy / dt) * 0.4f;
         float step = PointerSettings.scrollStepPx(context(), 10f);
         int steps = 0;
+        // Lower the first notch threshold only. Keep subsequent travel and speed settings.
+        if (!scrolled && Math.abs(scrollAcc)>=Math.min(step,Ui.dp(context(),5))) {
+            steps=scrollAcc>0 ? 1 : -1;
+            scrollAcc-=steps*Math.min(step,Math.abs(scrollAcc));
+        }
         while (scrollAcc >= step) {
             steps++;
             scrollAcc -= step;
@@ -659,6 +705,7 @@ public final class PadController {
                 && Math.abs(distance(e) - twoStartDist) > Math.abs(dy) * 1.2f) {
             return TWO_PINCH;
         }
+        if (Math.abs(dy)>=Ui.dp(context(),5) && Math.abs(dy)>Math.abs(dx)*1.2f) return TWO_SCROLL;
         if (Math.max(Math.abs(dx),Math.abs(dy)) < Ui.dp(context(),7)) return TWO_UNDECIDED;
         moved = true;
         if (Math.abs(dx) > Math.abs(dy) * 1.35f) {
@@ -709,6 +756,7 @@ public final class PadController {
     }
 
     public void cancel() {
+        cancelPendingLeft();
         handler.removeCallbacks(beginDrag);
         stopFling();
         lastTapUpAt = 0;
