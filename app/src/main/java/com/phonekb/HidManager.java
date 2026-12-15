@@ -869,6 +869,10 @@ public final class HidManager implements PadController.Output {
         if (l != null) main.post(() -> l.onHidStatus(newState, title, detail));
     }
 
+    boolean sendVideoReport(byte[] report) {
+        return send(HidConstants.REPORT_MOUSE,report,true);
+    }
+
     void remotePage(boolean wheel,int value) {
         int id=wheel ? HidConstants.REPORT_MOUSE : HidConstants.REPORT_KEYBOARD;
         byte[] payload=wheel ? new byte[]{0,0,0,(byte)value} : new byte[]{0,(byte)value};

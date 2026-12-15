@@ -68,9 +68,12 @@ public final class VolumeRemoteService extends AccessibilityService {
             cancelVideo();
             return;
         }
-        int amount=video.next();
-        if (amount!=0) hid.remotePage(true,amount);
-        if (video.pending()) main.postDelayed(videoTick,VideoScroll.GAP_MS);
+        byte[] report=video.nextReport();
+        if (report==null || !hid.sendVideoReport(report)) {
+            cancelVideo();
+            return;
+        }
+        if (video.pending()) main.postDelayed(videoTick,video.delayMs());
         else videoHost=null;
     }
 

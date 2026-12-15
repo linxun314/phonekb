@@ -27,10 +27,18 @@ public final class PageKeysChecks {
                 for(int i=0;i<4;i++) {
                     long time=(long)i*interval;
                     if (!video.begin(up,strength,time)) throw new AssertionError("repeat blocked");
-                    int total=0, elapsed=0;
+                    byte[] right=video.nextReport();
+                    check(right[1],1); check(right[3],0);
+                    check(video.delayMs(),16);
+                    byte[] left=video.nextReport();
+                    check(left[1],-1); check(left[3],0);
+                    check(video.delayMs(),40);
+                    int total=0, elapsed=56;
                     while(video.pending()) {
-                        total+=video.next();
-                        elapsed+=VideoScroll.GAP_MS;
+                        byte[] packet=video.nextReport();
+                        check(packet[0],0); check(packet[1],0); check(packet[2],0);
+                        total+=packet[3];
+                        elapsed+=video.delayMs();
                     }
                     check(total,expected);
                     if (elapsed>=interval || video.begin(up,strength,time+150))
@@ -39,9 +47,9 @@ public final class PageKeysChecks {
             }
             video.cancel();
             video.begin(up,strength,0);
-            video.next();
+            video.nextReport();
             video.cancel();
-            check(video.next(),0);
+            if (video.nextReport()!=null) throw new AssertionError("cancel");
         }
         System.out.println("VideoScroll: strengths, directions, cooldown, repeat and cancel passed");
         System.out.println("PageKeys: both keys, four intervals, release and cancellation passed");
