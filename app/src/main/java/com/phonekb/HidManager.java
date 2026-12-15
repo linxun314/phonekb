@@ -264,6 +264,9 @@ public final class HidManager {
             Log.i(TAG, "appStatus registered=" + registered + " plugged=" + nameOf(pluggedDevice));
             appRegistered = registered;
             if (!registered) {
+                host = null;
+                reconnectToken.incrementAndGet();
+                switchingTo = null;
                 if (everRegistered) {
                     post(STATE_WAITING, "正在重新注册", "HID 注册被系统回收，自动重试中…");
                     scheduleReRegister();
@@ -274,7 +277,12 @@ public final class HidManager {
             }
             everRegistered = true;
             reconnectAttempts = 0;
-            if (pluggedDevice != null) {
+            boolean connected = false;
+            try {
+                connected = pluggedDevice != null && hid != null
+                        && hid.getConnectionState(pluggedDevice) == BluetoothProfile.STATE_CONNECTED;
+            } catch (RuntimeException ignored) { }
+            if (connected) {
                 host = pluggedDevice;
                 rememberHost(pluggedDevice);
                 rememberMeta(pluggedDevice);
@@ -284,7 +292,8 @@ public final class HidManager {
             } else {
                 // Cold start: if we already know a bonded host, try to pull the link up by ourselves
                 // instead of making the user walk to the tablet's Bluetooth settings every time.
-                BluetoothDevice remembered = lastHostDevice();
+                host = null;
+                BluetoothDevice remembered = pluggedDevice != null ? pluggedDevice : lastHostDevice();
                 if (remembered != null && bondStateOf(remembered) == BluetoothDevice.BOND_BONDED) {
                     scheduleReconnect(remembered);
                 } else {
@@ -294,7 +303,12 @@ public final class HidManager {
         }
         @Override public void onConnectionStateChanged(BluetoothDevice device, int newState) {
             Log.i(TAG, "conn " + newState + " " + nameOf(device));
+            if (newState == BluetoothProfile.STATE_CONNECTING) {
+                if (host == null) post(STATE_WAITING, "正在重新连接", nameOf(device));
+                return;
+            }
             if (newState == BluetoothProfile.STATE_CONNECTED) {
+                reconnectToken.incrementAndGet();
                 host = device;
                 reconnectAttempts = 0;
                 rememberHost(device);
@@ -304,7 +318,9 @@ public final class HidManager {
                 main.postDelayed(HidManager.this::releaseAllInputs, 300);
                 enforcePreferredHost(device);
             } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
-                if (host != null && host.equals(device)) host = null;
+                if (host != null && !host.equals(device)) return;
+                host = null;
+                if (switchingTo != null) return;
                 if (manualDisconnect) {
                     post(STATE_WAITING, "已断开", "点「切换」连回来");
                     return;
@@ -326,6 +342,7 @@ public final class HidManager {
             } catch (Exception ignored) { }
         }
         @Override public void onVirtualCableUnplug(BluetoothDevice device) {
+            if (switchingTo != null || (host != null && !host.equals(device))) return;
             Log.i(TAG, "virtual cable unplug " + nameOf(device));
             rememberHost(device);
             host = null;
@@ -466,7 +483,7 @@ public final class HidManager {
     }
 
     private void scheduleReconnect(final BluetoothDevice device) {
-        if (device == null || !appRegistered) return;
+        if (device == null || !appRegistered || switchingTo != null || host != null) return;
         if (manualDisconnect) return;
         rememberHost(device);
         if (bondStateOf(device) != BluetoothDevice.BOND_BONDED) {
@@ -475,16 +492,17 @@ public final class HidManager {
             return;
         }
         if (reconnectAttempts >= RECONNECT_MAX) {
-            post(STATE_WAITING, "连不上平板",
-                    "平板没有响应：确认平板蓝牙已开、就在旁边；或在平板蓝牙里点一下这台手机（点状态文字可重试）");
+            post(STATE_WAITING, "未连接",
+                    "设备未响应，请检查对方蓝牙并从已配对列表重新连接");
             return;
         }
         reconnectAttempts++;
+        final int token = reconnectToken.incrementAndGet();
         final int attempt = reconnectAttempts;
         final long delay = Math.min(3000L * attempt, RECONNECT_MAX_DELAY_MS);
         post(STATE_WAITING, "连接已断开", "自动重连中（第 " + attempt + "/" + RECONNECT_MAX + " 次）…");
         main.postDelayed(() -> {
-            if (!appRegistered || state == STATE_CONNECTED) return;
+            if (!appRegistered || token != reconnectToken.get() || manualDisconnect || switchingTo != null || host != null) return;
             Log.i(TAG, "reconnect attempt " + attempt + " -> " + nameOf(device));
             connectDevice(device);
         }, delay);
@@ -492,12 +510,16 @@ public final class HidManager {
 
     /** Status-text tap: forget the backoff and try the remembered host right away. */
     public void retryConnect() {
+        if (isConnected()) return;
         manualDisconnect = false;
+        switchingTo = null;
+        reconnectToken.incrementAndGet();
         reconnectAttempts = 0;
+        if (hid == null || !appRegistered) { start(); return; }
         BluetoothDevice device = lastHostDevice();
         if (device != null && bondStateOf(device) == BluetoothDevice.BOND_BONDED) {
             post(STATE_WAITING, "正在重新连接", nameOf(device));
-            main.postDelayed(() -> connectDevice(device), 250);
+            connectDevice(device);
             return;
         }
         start();
@@ -505,12 +527,18 @@ public final class HidManager {
 
     private void connectDevice(BluetoothDevice device) {
         BluetoothHidDevice h = hid;
-        if (h == null || !appRegistered || state == STATE_CONNECTED) return;
+        if (h == null || !appRegistered || host != null || manualDisconnect || switchingTo != null) return;
+        int token = reconnectToken.incrementAndGet();
         try {
-            h.connect(device);
+            if (h.getConnectionState(device) == BluetoothProfile.STATE_DISCONNECTED && !h.connect(device)) {
+                Log.w(TAG,"HID connect request rejected");
+            }
         } catch (Exception e) {
             Log.w(TAG, "connect failed", e);
         }
+        main.postDelayed(() -> {
+            if (token == reconnectToken.get() && host == null) scheduleReconnect(device);
+        }, 8000);
     }
 
     private void rememberHost(BluetoothDevice device) {
@@ -541,7 +569,10 @@ public final class HidManager {
     // ---------------------------------------------------------------- host switching
 
     /** Set while a manual switch is in flight, so the guard does not fight the user. */
-    private BluetoothDevice switchingTo;
+    private volatile BluetoothDevice switchingTo;
+    private final java.util.concurrent.atomic.AtomicInteger reconnectToken = new java.util.concurrent.atomic.AtomicInteger();
+    private int queuedButtons = -1;
+    private int queuedHat = -1;
     private long guardCooldownUntil;
     /**
      * The user pressed 「断开」 in the device list. Auto-reconnect, cold-start reconnect and the
@@ -720,6 +751,7 @@ public final class HidManager {
         }
         releaseAllInputs();
         manualDisconnect = false;
+        reconnectToken.incrementAndGet();
         switchingTo = device;
         reconnectAttempts = 0;
         setPreferredHost(device);
@@ -742,12 +774,12 @@ public final class HidManager {
             return;
         }
         try {
-            h.connect(device);
+            if (attempt <= 4 && h.getConnectionState(device) == BluetoothProfile.STATE_DISCONNECTED) h.connect(device);
         } catch (Exception e) {
             Log.w(TAG, "switch connect failed", e);
         }
-        if (attempt < 4) {
-            main.postDelayed(() -> forceConnect(device, attempt + 1), 1200);
+        if (attempt <= 4) {
+            main.postDelayed(() -> forceConnect(device, attempt + 1), 3500);
         } else {
             switchingTo = null;
             guardCooldownUntil = SystemClock.uptimeMillis() + GUARD_COOLDOWN_MS;
@@ -871,7 +903,15 @@ public final class HidManager {
             return true;
         }
         synchronized (pendingLock) {
-            if (reportId == HidConstants.REPORT_KEYBOARD || reportId == HidConstants.REPORT_CONSUMER) {
+            boolean buttonEdge = false;
+            if (reportId == HidConstants.REPORT_GAMEPAD && data.length >= 3) {
+                int buttons = (data[1] & 255) | ((data[2] & 255) << 8);
+                buttonEdge = queuedButtons != buttons || queuedHat != data[0];
+                queuedButtons = buttons;
+                queuedHat = data[0];
+                if (buttonEdge) pendingReports.remove(reportId);
+            }
+            if (buttonEdge || reportId == HidConstants.REPORT_KEYBOARD || reportId == HidConstants.REPORT_CONSUMER) {
                 while (edgeReports.size() >= EDGE_QUEUE_MAX) edgeReports.pollFirst();
                 edgeReports.addLast(new EdgeReport(reportId, data));
             } else {
@@ -955,6 +995,9 @@ public final class HidManager {
                 if (d == null || h == null || state != STATE_CONNECTED) {
                     dropCount++;
                     synchronized (pendingLock) {
+                        pendingReports.clear();
+                        edgeReports.clear();
+                        queuedButtons = queuedHat = -1;
                         flushQueued = false;
                     }
                     return;

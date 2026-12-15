@@ -1,0 +1,18 @@
+<resources>
+    <style name="PhoneKB" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:colorAccent">#5953A1</item>
+        <item name="android:colorBackground">#F3F5FF</item>
+        <item name="android:colorControlActivated">#5953A1</item>
+        <item name="android:alertDialogTheme">@style/PhoneKBDialog</item>
+        <item name="android:popupMenuStyle">@style/PhoneKBMenu</item>
+    </style>
+    <style name="PhoneKBDialog" parent="@android:style/Theme.Material.Light.Dialog.Alert">
+        <item name="android:colorAccent">#5953A1</item>
+        <item name="android:colorBackground">#F9FAFF</item>
+        <item name="android:windowBackground">@drawable/sheet</item>
+        <item name="android:textColorPrimary">#1B1C30</item>
+    </style>
+    <style name="PhoneKBMenu" parent="@android:style/Widget.Material.Light.PopupMenu">
+        <item name="android:popupBackground">@drawable/sheet</item>
+    </style>
+</resources>

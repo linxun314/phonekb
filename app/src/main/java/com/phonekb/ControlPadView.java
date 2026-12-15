@@ -38,6 +38,30 @@ public class ControlPadView extends View {
     private final HidManager hid;
     private final PadController pad;
     private final boolean compact;
+    private final StripOptions options;
+    private boolean movingRail;
+    private float grabX,grabY,railDx,railDy;
+    private final Runnable editRail = this::beginRailEdit;
+
+    private void beginRailEdit() {
+        if (!stripDown || !stripGrab || stripDragged) return;
+        movingRail = true;
+        railDx = stripRect.centerX()-grabX;
+        railDy = stripRect.centerY()-grabY;
+        performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+        invalidate();
+    }
+
+    public void showStripSettings() { options.show(this::refreshRail); }
+
+    private void refreshRail() {
+        options.place(padRect,stripRect,unit);
+        float arrow = Math.min(48*unit,stripRect.height()/3);
+        scrollUpRect.set(stripRect.left,stripRect.top,stripRect.right,stripRect.top+arrow);
+        scrollDownRect.set(stripRect.left,stripRect.bottom-arrow,stripRect.right,stripRect.bottom);
+        stripThumbRect.setEmpty();
+        invalidate();
+    }
     private boolean portraitPage;
     private final Glass glass;
     private final Paint frost = Ui.fill(Glass.INK);
@@ -182,6 +206,7 @@ public class ControlPadView extends View {
         super(context);
         this.hid = hid;
         this.compact = compact;
+        options = new StripOptions(context);
         this.padOnly = padOnly;
         pad = new PadController(this, hid);
         unit = getResources().getDisplayMetrics().density;
@@ -216,12 +241,8 @@ public class ControlPadView extends View {
                 row(0, top, width, numpadRect, keyboardRect, menuRect, gestChipRect, sensChipRect);
             }
             row(bottom, height, width, backRect, homeRect, recentsRect);
-            padRect.set(0, top * unit, (width - 48) * unit, bottom * unit);
-            stripRect.set(padRect.right, padRect.top, w, padRect.bottom);
-            float arrow = Math.min(48, (bottom - top) / 3) * unit;
-            scrollUpRect.set(stripRect.left, stripRect.top, w, stripRect.top + arrow);
-            scrollDownRect.set(stripRect.left, stripRect.bottom - arrow, w, stripRect.bottom);
-            stripThumbRect.setEmpty();
+            padRect.set(0, top * unit, w, bottom * unit);
+            refreshRail();
         }
         pad.setPadBounds(padRect);
         surface.set(10 * unit, 3 * unit, w - 10 * unit, padRect.bottom - 4 * unit);
@@ -420,6 +441,13 @@ public class ControlPadView extends View {
 
     /** 抬手：停连滚；开了惯性且是快速甩动时，再补几格。 */
     private void endStrip(boolean allowFling) {
+        handler.removeCallbacks(editRail);
+        if (movingRail) {
+            if (allowFling) options.save(); else options.load();
+            movingRail = false;
+            allowFling = false;
+            refreshRail();
+        }
         handler.removeCallbacks(scrollRepeat);
         boolean wasDown = stripDown;
         stripDown = false;
@@ -467,11 +495,11 @@ public class ControlPadView extends View {
         button(c, scrollUpRect, Icons.UP_ARROW, pressedKey == PRESS_SCROLL_UP);
         button(c, scrollDownRect, Icons.DOWN_ARROW, pressedKey == PRESS_SCROLL_DOWN);
         boolean grab = stripDown && stripGrab;
-        float x = stripRect.centerX() - (portraitPage ? 3 * unit : 0), top = scrollUpRect.bottom, bottom = scrollDownRect.top;
+        float x = stripRect.centerX(), top = scrollUpRect.bottom, bottom = scrollDownRect.top;
         float half = Math.min((bottom - top) / 2, (grab ? 42 : 36) * unit);
-        float y = grab ? Math.max(top + half, Math.min(bottom - half, stripTouchY)) : stripRect.centerY();
-        float r = Math.min(half, (grab ? 15 : 13) * unit);
-        if (r <= 0) return;
+        float y = grab && !movingRail ? Math.max(top + half, Math.min(bottom - half, stripTouchY)) : stripRect.centerY();
+        float r = Math.min(stripRect.width()/2, (options.width/2f + (grab ? 2 : 0))*unit);
+        if (r <= 0 || half <= 0) return;
         frost.setColor(0x248583bf);
         c.drawRoundRect(x-r,top,x+r,bottom,r,r,frost);
         stripThumbRect.set(x - r, y - half, x + r, y + half);
@@ -581,6 +609,7 @@ public class ControlPadView extends View {
     @Override protected void onVisibilityChanged(View changedView, int visibility) {
         super.onVisibilityChanged(changedView, visibility);
         if (visibility != VISIBLE && pad != null) cancelInput();
+        if (visibility == VISIBLE && options != null && !padOnly) { options.load(); refreshRail(); }
     }
 
     @Override protected void onDetachedFromWindow() {
@@ -647,6 +676,12 @@ public class ControlPadView extends View {
                     // v0.43.0：落在上下箭头里永远算「点箭头」（立刻发一格），不会再被滑块命中区吃掉。
                     boolean onArrow = scrollUpRect.contains(x, y) || scrollDownRect.contains(x, y);
                     boolean grab = !onArrow && stripThumbHit(x, y);
+                    if (grab) {
+                        grabX=x; grabY=y;
+                        handler.removeCallbacks(stripQueueRun);
+                        stripQueueRunning=false; stripQueue=0;
+                        handler.postDelayed(editRail,500);
+                    }
                     stripArrowDown = onArrow;
                     beginStrip(y, y < stripRect.centerY() ? 1 : -1, grab);
                     return true;
@@ -683,11 +718,22 @@ public class ControlPadView extends View {
             case MotionEvent.ACTION_MOVE: {
                 if (padActive) return forwardTouch(e);
                 if (stripDown) {
+                    if (movingRail) {
+                        options.move(padRect,stripRect,e.getX()+railDx,e.getY()+railDy,unit);
+                        refreshRail();
+                        return true;
+                    }
+                    if (stripGrab && !stripDragged && !stripArrowDown) {
+                        if (Math.hypot(e.getX()-grabX,e.getY()-grabY) <= 5*unit) return true;
+                        handler.removeCallbacks(editRail);
+                        stripDragged = true;
+                    }
                     if (!stripGrab) {
                         // v0.43.0：本来点的是箭头 / 轨道空白，只要手指纵向移动超过 6 dp 就转成拖动，
                         // 这样「抓着滑块滑」和「按在箭头附近滑」都能滚，滑块不再只能靠正中那 74 dp 抓。
                         if (Math.abs(e.getY() - stripDownY) > Ui.dp(getContext(), 6f)) {
                             stripGrab = true;
+                            stripDragged = true;
                             stripLastY = stripDownY;
                             stripLastAt = SystemClock.uptimeMillis();
                             stripAcc = 0f;

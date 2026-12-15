@@ -141,6 +141,8 @@ public class MainActivity extends Activity {
             if (hid == null) return;
             // Tap the status text to retry: a hard error restarts the profile, anything that is
             // not connected just re-attempts the last host (and resets the reconnect backoff).
+            if (Build.VERSION.SDK_INT >= 31 && checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT)
+                    != PackageManager.PERMISSION_GRANTED) { ensurePermission(); return; }
             if (hid.getState() == HidManager.STATE_ERROR) hid.start();
             else if (!hid.isConnected()) hid.retryConnect();
         }
@@ -198,6 +200,7 @@ public class MainActivity extends Activity {
         applyStatus();
         applyModeVisibility();
         applyIntentExtras(getIntent());
+        if (currentTab == TAB_GAMEPAD && !getIntent().hasExtra("tab")) gamepadView.setFullscreen(true);
         startKeepAlive();
         maybeShowFirstRunHelp();
         community.checkIfDue();
@@ -299,7 +302,7 @@ public class MainActivity extends Activity {
         }
 
         footer = new TextView(this);
-        footer.setText("PhoneKB v0.51.0 · 蓝牙 HID · 平板 / 电脑 · 键盘 / 触控板 / 媒体 / 手柄");
+        footer.setText("PhoneKB v0.52.0 · 蓝牙 HID · 平板 / 电脑 · 键盘 / 触控板 / 媒体 / 手柄");
         footer.setTextColor(Ui.TEXT_DIM);
         footer.setTextSize(11);
         footer.setGravity(Gravity.CENTER);
@@ -375,18 +378,34 @@ public class MainActivity extends Activity {
         bar.setGravity(Gravity.CENTER_VERTICAL);
         bar.setPadding(dp(12), 0, dp(3), 0);
         chrome.addView(bar, new LinearLayout.LayoutParams(-1, landscape ? hit : Math.max(hit, dp(60))));
-        statusDot = plainText("●", 12, Ui.WARN);
+        statusDot = new TextView(this) {
+            final android.graphics.Paint stroke = Ui.fill(Glass.INK);
+            final android.graphics.Path mark = new android.graphics.Path();
+            @Override protected void onDraw(android.graphics.Canvas c) {
+                c.save();
+                c.translate(getWidth()/2f,getHeight()/2f);
+                float d = getResources().getDisplayMetrics().density;
+                c.scale(d,d);
+                stroke.setColor(getCurrentTextColor());
+                stroke.setStyle(android.graphics.Paint.Style.STROKE);
+                stroke.setStrokeWidth(1.8f);
+                mark.rewind();
+                mark.moveTo(-6,-6); mark.lineTo(5,5); mark.lineTo(0,10);
+                mark.lineTo(0,-10); mark.lineTo(5,-5); mark.lineTo(-6,6);
+                c.drawPath(mark,stroke);
+                c.restore();
+            }
+        };
+        statusDot.setLayoutParams(new LinearLayout.LayoutParams(dp(18),hit));
         bar.addView(statusDot);
         statusTitle = plainText("未连接", landscape ? 14 : 18, Ui.TEXT);
         statusTitle.setPadding(dp(8), 0, dp(4), 0);
         statusTitle.setSingleLine(true);
         statusTitle.setEllipsize(TextUtils.TruncateAt.END);
         statusTitle.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
-        statusTitle.setOnClickListener(v -> {
-            if (hid.isConnected()) showDeviceSheet();
-            else if (hid.getState() == HidManager.STATE_ERROR) retryIfError.run();
-            else beginPairing();
-        });
+        statusTitle.setOnClickListener(v -> showDeviceSheet());
+        statusDot.setOnClickListener(v -> showDeviceSheet());
+        statusDot.setContentDescription("蓝牙设备管理");
         statusTitle.setOnLongClickListener(v -> { showDeviceSheet(); return true; });
         bar.addView(statusTitle, new LinearLayout.LayoutParams(0, -1, 1.5f));
         modeTitle = plainText("键盘  ⌄", 17, Glass.INK);
@@ -426,14 +445,14 @@ public class MainActivity extends Activity {
 
     private void showActions(View anchor) {
         PopupMenu menu = new PopupMenu(this, anchor);
-        String[] items = {"设备管理", hid.isConnected() ? "配对新设备" : "开始配对",
+        String[] items = {hid.isConnected() ? "配对新设备" : "开始配对",
                 pcMode ? "切换到平板模式" : "切换到电脑模式", "重新连接", "更多设置",
                 "使用说明", "问题反馈", "版本与更新", "电源键"};
-        for (int i = 0; i < items.length; i++) menu.getMenu().add(0, i, i, items[i]);
+        for (int i = 0; i < items.length; i++) menu.getMenu().add(0, i+1, i, items[i]);
         if (hid.isConnected()) menu.getMenu().findItem(3).setVisible(false);
         menu.setOnMenuItemClickListener(item -> {
             switch (item.getItemId()) {
-                case 0: showDeviceSheet(); break;
+
                 case 1: beginPairing(); break;
                 case 2: setPcMode(!pcMode); break;
                 case 3: retryIfError.run(); break;
@@ -1032,11 +1051,6 @@ public class MainActivity extends Activity {
             if (page == null) continue;
             page.setVisibility(!oneHandMode && i == currentTab ? View.VISIBLE : View.GONE);
         }
-        if (gamepadView != null && (oneHandMode || currentTab != TAB_GAMEPAD)) {
-            // Leaving the gamepad page must also leave the free layout editor: otherwise coming
-            // back later still shows the dashed drag boxes, as if the edits were never confirmed.
-            gamepadView.setEditing(false);
-        }
         if (oneHandContainer != null) {
             oneHandContainer.setVisibility(oneHandMode ? View.VISIBLE : View.GONE);
         }
@@ -1101,10 +1115,10 @@ public class MainActivity extends Activity {
             modeTitle.setLayoutParams(title);
         }
         if (currentTab == TAB_GAMEPAD && gamepadFullscreen && gamepadView.getLayoutMode() == GamepadView.LAYOUT_XBOX) root.setBackgroundColor(0xff141518);
-        else if (typing || currentTab == TAB_GAMEPAD) root.setBackgroundColor(Ui.BG);
+        else if (currentTab == TAB_GAMEPAD) root.setBackgroundColor(Ui.BG);
         else root.setBackground(Glass.background());
-        getWindow().setStatusBarColor(typing || currentTab == TAB_GAMEPAD ? Ui.BG : 0xfff7f9ff);
-        getWindow().setNavigationBarColor(typing || currentTab == TAB_GAMEPAD ? Ui.BG : 0xffe6efff);
+        getWindow().setStatusBarColor(currentTab == TAB_GAMEPAD ? Ui.BG : 0xfff7f9ff);
+        getWindow().setNavigationBarColor(currentTab == TAB_GAMEPAD ? Ui.BG : 0xffe6efff);
         if (padOptions != null) padOptions.setText(PointerSettings.speedLabel(this));
         refreshSwapPill();
         // Immersive gamepad hides the whole bar; keep it hidden after an orientation rebuild too.
@@ -1124,8 +1138,10 @@ public class MainActivity extends Activity {
         else color = Ui.TEXT_DIM;
         if (statusDot != null) statusDot.setTextColor(color);
         if (statusTitle != null) {
-            String text = hid.isConnected() && !TextUtils.isEmpty(detail) ? detail : title;
-            statusTitle.setText((TextUtils.isEmpty(text) ? "配对" : text) + "  ›");
+            String text = hid.isConnected() ? (TextUtils.isEmpty(detail) ? "已连接" : detail)
+                    : state == HidManager.STATE_REGISTERING || hid.isSwitching()
+                      || "正在重新连接".equals(title) ? "连接中…" : "未连接";
+            statusTitle.setText(text + "  ›");
             statusTitle.setContentDescription(title + " " + detail + (pcMode ? " 电脑模式" : " 平板模式"));
         }
         refreshChrome();
@@ -1225,11 +1241,11 @@ public class MainActivity extends Activity {
         new AlertDialog.Builder(this)
                 .setTitle("使用说明")
                 .setMessage((pcMode ? "电脑模式 · Windows" : "平板模式 · Android")
-                        + "\n\n连接设备\n点顶栏设备名管理连接，长按也可打开设备列表。右上角 ••• 可配对、切换模式、调整设置和查看更新。旋转图标长按恢复自动旋转。"
+                        + "\n\n连接设备\n点顶栏设备名管理连接，长按也可打开设备列表。点左上角蓝牙图标可打开设备管理。右上角 ••• 可配对、切换模式、调整设置和查看更新。旋转图标长按恢复自动旋转。"
                         + "\n\n键盘\n竖屏点顶栏「键盘」切换模式。工具栏可切换 26 键、九键和电脑布局。九键点按选字母，长按发数字。中文转换由对方输入法完成。"
                         + "\n\n触控板\n单指移动或点击，双指滚动或点按右键。三指轻点调多任务或电脑中键，左右滑切换应用。竖屏点右上方倍速可调手势、灵敏度或呼出小键盘。右侧点按滚一格，按住箭头连滚，拖滑块滚动。"
                         + "\n\n媒体\n中间播放或暂停，两侧切换曲目。快退和快进发送方向键，步长由播放器决定。音量中间点按静音。部分平板不支持亮度键。"
-                        + "\n\n手柄\n可改布局、映射和按键大小。横屏 Xbox 点顶部中间的 ••• 可退出全屏、打开设置或映射。"
+                        + "\n\n手柄\n可改按键映射、摇杆及按键大小。横屏 Xbox 点顶部中间的 ••• 可退出全屏、打开设置或映射。"
                         + "\n\n双手\n点顶栏互换触控区与按键区。竖屏键盘、触控板、媒体页都能拖动短横条调整比例，双击恢复默认。"
                         + "\n\n连接异常\n先检查蓝牙权限和连接目标。点错误状态重试，确认没有其他蓝牙键盘应用占用 HID。仍无响应时可在对方设备上忘记手机再配对。")
                 .setPositiveButton("知道了", null)
@@ -1285,6 +1301,7 @@ public class MainActivity extends Activity {
             toast("指针节奏已改为每 " + gapValues[index] + " ms 一份报告");
         });
 
+        addSettingsChoice(box, new String[]{"滚动条位置与大小"}, -1, index -> touchpadView.showStripSettings());
         addSettingsLabel(box, "触控板手势（拖动 / 惯性 / 三指四指 / 捏合）");
         addSettingsChoice(box, new String[]{"全部关闭", "开启（默认）"}, PadGestures.on() ? 1 : 0,
                 index -> {
@@ -1359,7 +1376,7 @@ public class MainActivity extends Activity {
 
     /** Gesture switches (v0.39.0): every switch that changes what the touch surface recognises. */
     private void showPadOptions() {
-        String[] actions = {"灵敏度与滚轮", "触控板手势", "数字键盘", "浮层键盘", "发送菜单键", "更多设置"};
+        String[] actions = {"灵敏度与滚轮", "触控板手势", "数字键盘", "浮层键盘", "发送菜单键", "更多设置", "滚动条位置与大小"};
         new AlertDialog.Builder(this).setTitle("触控板").setItems(actions,(dialog, i) -> {
             switch (i) {
                 case 0: touchpadView.showSensitivityDialog(); break;
@@ -1368,6 +1385,7 @@ public class MainActivity extends Activity {
                 case 3: toggleOverlay(OVERLAY_KEYBOARD); break;
                 case 4: hid.tapConsumer(HidConstants.CONSUMER_MENU); break;
                 case 5: showMoreSettingsDialog(); break;
+                case 6: touchpadView.showStripSettings(); break;
             }
         }).show();
     }
@@ -1604,12 +1622,19 @@ public class MainActivity extends Activity {
         box.setPadding(dp(18), dp(14), dp(18), dp(14));
         box.setBackground(Ui.rounded(this, Ui.SURFACE, 20));
 
-        TextView title = plainText("连接设备", 18, Ui.TEXT);
+        TextView title = plainText("设备管理", 18, Ui.TEXT);
         title.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
         box.addView(title);
         TextView sub = plainText("已保存 " + hosts.size() + " 台 · 点一下就能换，不用重新配对", 11, Ui.TEXT_DIM);
         sub.setPadding(0, dp(4), 0, dp(10));
         box.addView(sub);
+        if (!hid.isConnected()) {
+            TextView reason = plainText(hid.getStatusDetail(), 13, Ui.TEXT_DIM);
+            box.addView(reason);
+            TextView retry = plainText("重新连接", 15, Ui.ACCENT);
+            retry.setOnClickListener(v -> { dialog.dismiss(); retryIfError.run(); });
+            box.addView(retry, -1, dp(48));
+        }
 
         if (hosts.isEmpty()) {
             TextView empty = plainText("还没有配对过的设备，点下面「配对新设备…」先配一次", 12, Ui.TEXT_DIM);
@@ -2056,9 +2081,6 @@ public class MainActivity extends Activity {
             }, 700);
         }
         // Debug/test hook: movement pad type / size, and the settings dialog screenshot.
-        if (gamepadView != null && intent.hasExtra("gptype")) {
-            gamepadView.setPadType(intent.getIntExtra("gptype", 0));
-        }
         if (gamepadView != null && intent.hasExtra("gppad")) {
             gamepadView.setPadScale(intent.getIntExtra("gppad", 100) / 100f);
         }
@@ -2085,17 +2107,11 @@ public class MainActivity extends Activity {
         if (gamepadView != null && intent.hasExtra("gptouchx")) {
             gamepadView.setTouchMoveOnly(intent.getIntExtra("gptouchx", 0) == 1);
         }
-        if (gamepadView != null && intent.hasExtra("gplayout")) {
-            gamepadView.setLayoutMode(intent.getIntExtra("gplayout", 0));
-        }
         if (gamepadView != null && intent.hasExtra("gpfast")) {
             gamepadView.setFastMode(intent.getIntExtra("gpfast", 0) == 1);
         }
         if (gamepadView != null && intent.hasExtra("gphaptic")) {
             gamepadView.setHaptics(intent.getIntExtra("gphaptic", 1) == 1);
-        }
-        if (gamepadView != null && intent.hasExtra("gpb")) {
-            gamepadView.setBigKeys(intent.getIntExtra("gpb", 0) == 1);
         }
         if (gamepadView != null && intent.hasExtra("gprz")) {
             gamepadView.setStickAxisMode(intent.getIntExtra("gprz", 0));
@@ -2114,21 +2130,17 @@ public class MainActivity extends Activity {
         if (touchpadView != null && intent.getIntExtra("sensdialog", 0) == 1) {
             contentFrame.postDelayed(touchpadView::showSensitivityDialog, 700);
         }
-        if (gamepadView != null && intent.getIntExtra("gpedit", 0) == 1) {
-            contentFrame.postDelayed(() -> gamepadView.setEditing(true), 600);
-        }
-        if (gamepadView != null && intent.getIntExtra("gpreset", 0) == 1) {
-            gamepadView.resetAllLayoutOffsets();
-        }
         if (gamepadView != null && intent.getIntExtra("gplog", 0) == 1) {
             gamepadView.setDebugLog(true);
         }
         if (gamepadView != null && intent.getIntExtra("gpsim", 0) > 0) {
             final int scenario = intent.getIntExtra("gpsim", 0);
-            contentFrame.postDelayed(() -> gamepadView.debugSyntheticTouch(scenario), 900);
+            new Handler(Looper.getMainLooper()).postDelayed(() -> {
+                if (currentTab == TAB_GAMEPAD) gamepadView.debugSyntheticTouch(scenario);
+            }, 900);
         }
         if (gamepadView != null && intent.getIntExtra("gpdialog", 0) == 1) {
-            contentFrame.postDelayed(gamepadView::showSettingsDialog, 700);
+            new Handler(Looper.getMainLooper()).postDelayed(() -> gamepadView.showSettingsDialog(), 900);
         }
         // Debug/test hook: 1 = 按键映射 dialog, 2 = the target picker of the A button, 3 = self test.
         // A main-looper Handler is used on purpose: --ei orient recreates the activity and a
@@ -2142,6 +2154,9 @@ public class MainActivity extends Activity {
             }, 1600);
         }
         // Debug/test hook: open the gesture settings dialog so it can be screenshotted.
+        if (intent.getIntExtra("stripdlg",0)==1) {
+            new Handler(Looper.getMainLooper()).postDelayed(() -> touchpadView.showStripSettings(),900);
+        }
         if (intent.getIntExtra("pgdlg", 0) == 1) {
             new Handler(Looper.getMainLooper()).postDelayed(this::showGestureDialog, 1600);
         }
@@ -2194,7 +2209,7 @@ public class MainActivity extends Activity {
         }
         // Debug/test hook: emit a fixed gamepad sequence so the host input events can be captured
         // with "adb shell getevent" (adb cannot tap the on-screen gamepad).
-        if (intent.getIntExtra("hidlog", 0) == 1) HidManager.setTimingLog(true);
+        if (intent.hasExtra("hidlog")) HidManager.setTimingLog(intent.getIntExtra("hidlog",0)==1);
         // Debug/test hook: press a key, wobble inside the 9 dp slop, release — proves slop works.
         if (intent.getIntExtra("kbslop", 0) == 1) {
             new Handler(Looper.getMainLooper()).postDelayed(() -> {
@@ -2224,16 +2239,6 @@ public class MainActivity extends Activity {
             }, 2000);
         }
         // Debug/test hook (v0.43.0): enter / leave the immersive gamepad, and toggle the cross keys.
-        if (intent.hasExtra("gpcross")) {
-            if (gamepadView != null) gamepadView.setCrossOn(intent.getIntExtra("gpcross", 1) != 0);
-        }
-        if (intent.getIntExtra("gpfull", 0) == 1) {
-            new Handler(Looper.getMainLooper()).postDelayed(() -> {
-                if (gamepadView != null && currentTab == TAB_GAMEPAD) gamepadView.setFullscreen(true);
-                else Log.i("PhoneKB-GP", "gpfull skipped: gamepad page not visible");
-            }, 1500);
-        }
-        // Debug/test hook (v0.43.0): toggle the cross keys, or jump straight into the immersive gamepad.
         if (intent.hasExtra("gpcross")) {
             if (gamepadView != null) gamepadView.setCrossOn(intent.getIntExtra("gpcross", 1) != 0);
         }
