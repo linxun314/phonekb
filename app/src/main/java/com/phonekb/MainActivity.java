@@ -69,7 +69,7 @@ public class MainActivity extends Activity {
     private TextView statusDot;
     private TextView statusTitle;
     private ModePanel modePanel;
-    private TextView modeTitle;
+    private LinearLayout keyboardUpper;
     private TextView padOptions;
     private LinearLayout root;
     private TextView more;
@@ -302,7 +302,7 @@ public class MainActivity extends Activity {
         }
 
         footer = new TextView(this);
-        footer.setText("PhoneKB v0.53.0 · 蓝牙 HID · 平板 / 电脑 · 键盘 / 触控板 / 媒体 / 手柄");
+        footer.setText("PhoneKB v0.54.0 · 蓝牙 HID · 平板 / 电脑 · 键盘 / 触控板 / 媒体 / 手柄");
         footer.setTextColor(Ui.TEXT_DIM);
         footer.setTextSize(11);
         footer.setGravity(Gravity.CENTER);
@@ -408,14 +408,6 @@ public class MainActivity extends Activity {
         statusDot.setContentDescription("蓝牙设备管理");
         statusTitle.setOnLongClickListener(v -> { showDeviceSheet(); return true; });
         bar.addView(statusTitle, new LinearLayout.LayoutParams(0, -1, 1.5f));
-        modeTitle = plainText("键盘  ⌄", 17, Glass.INK);
-        modeTitle.setOnClickListener(anchor -> {
-            PopupMenu popup = new PopupMenu(this, anchor);
-            for (int i=0; i<TAB_NAMES.length; i++) popup.getMenu().add(0,i,i,TAB_NAMES[i]);
-            popup.setOnMenuItemClickListener(item -> { selectTab(item.getItemId()); return true; });
-            popup.show();
-        });
-        bar.addView(modeTitle, new LinearLayout.LayoutParams(hit * 2, -1));
         for (int i = 0; i < tabs.length; i++) {
             tabs[i] = null;
             if (!landscape) continue;
@@ -435,6 +427,9 @@ public class MainActivity extends Activity {
         rotate.setOnClickListener(v -> toggleOrientation());
         rotate.setOnLongClickListener(v -> { resetOrientationToSystem(); return true; });
         bar.addView(rotate, hit, hit);
+        PowerButtonView power = new PowerButtonView(this);
+        power.setListener(() -> hid.tapConsumer(HidConstants.CONSUMER_POWER));
+        bar.addView(power, hit, hit);
         more = plainText("⋯", 24, Glass.INK);
         more.setSingleLine();
         more.setContentDescription("更多");
@@ -447,7 +442,7 @@ public class MainActivity extends Activity {
         PopupMenu menu = new PopupMenu(this, anchor);
         String[] items = {hid.isConnected() ? "配对新设备" : "开始配对",
                 pcMode ? "切换到平板模式" : "切换到电脑模式", "重新连接", "更多设置",
-                "使用说明", "问题反馈", "版本与更新", "电源键"};
+                "使用说明", "问题反馈", "版本与更新"};
         for (int i = 0; i < items.length; i++) menu.getMenu().add(0, i+1, i, items[i]);
         if (hid.isConnected()) menu.getMenu().findItem(3).setVisible(false);
         menu.setOnMenuItemClickListener(item -> {
@@ -460,14 +455,6 @@ public class MainActivity extends Activity {
                 case 5: showHelpDialog(); break;
                 case 6: community.feedback(TAB_NAMES[currentTab], pcMode); break;
                 case 7: community.settings(); break;
-                case 8:
-                    PowerButtonView button = new PowerButtonView(this);
-                    button.setListener(() -> hid.tapConsumer(HidConstants.CONSUMER_POWER));
-                    FrameLayout panel = new FrameLayout(this);
-                    panel.addView(button, new FrameLayout.LayoutParams(dp(88), dp(72), Gravity.CENTER));
-                    new AlertDialog.Builder(this).setTitle("长按 0.6 秒发送电源键")
-                            .setView(panel).setNegativeButton("关闭", null).show();
-                    break;
             }
             return true;
         });
@@ -502,6 +489,7 @@ public class MainActivity extends Activity {
     private void buildContent() {
         if (contentFrame == null) return;
         splitColumn = null;
+        keyboardUpper = null;
         splitPadView = null;
         splitKeyboardCard = null;
         splitHandle = null;
@@ -615,8 +603,13 @@ public class MainActivity extends Activity {
 
         splitPadView = new ControlPadView(this, hid, true, true);
         splitPadView.setBackground(Ui.rounded(this, Ui.KEYBOARD, 24));
-        splitColumn.addView(splitPadView, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, 0, kbSplit));
+        keyboardUpper = new LinearLayout(this);
+        keyboardUpper.setOrientation(LinearLayout.VERTICAL);
+        ModePanel shortcuts = new ModePanel(this, TAB_NAMES, this::selectTab);
+        shortcuts.select(TAB_KEYBOARD,false);
+        keyboardUpper.addView(shortcuts, -1, Math.round(78 * getResources().getDisplayMetrics().density));
+        keyboardUpper.addView(splitPadView, new LinearLayout.LayoutParams(-1,0,1));
+        splitColumn.addView(keyboardUpper, new LinearLayout.LayoutParams(-1,0,kbSplit));
 
         splitHandle = new SplitHandleView(this);
         splitHandle.setShare(kbSplit);
@@ -813,11 +806,11 @@ public class MainActivity extends Activity {
             }
         }
         kbSplit = share;
-        if (splitPadView != null) {
-            LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) splitPadView.getLayoutParams();
+        if (keyboardUpper != null) {
+            LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) keyboardUpper.getLayoutParams();
             if (lp.weight != share) {
                 lp.weight = share;
-                splitPadView.setLayoutParams(lp);
+                keyboardUpper.setLayoutParams(lp);
             }
         }
         if (splitKeyboardCard != null) {
@@ -1096,24 +1089,7 @@ public class MainActivity extends Activity {
 
         boolean typing = currentTab == TAB_KEYBOARD;
         if (modePanel != null) modePanel.select(currentTab, gamepadFullscreen || typing);
-        modeTitle.setVisibility(!landscape && typing ? View.VISIBLE : View.GONE);
-        if (!landscape) {
-            // Balance the two actions on the right, even for long connected device names.
-            int side = Math.round(96 * getResources().getDisplayMetrics().density);
-            int extra = Math.max(0, Math.min(dp(43),
-                    (getResources().getDisplayMetrics().widthPixels - 2 * side - dp(98)) / 2));
-            statusTitle.setTextSize(typing ? 15 : 18);
-            modeTitle.setSingleLine();
-            modeTitle.setPadding(0,0,extra,0);
-            LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) statusTitle.getLayoutParams();
-            lp.width = typing ? Math.max(dp(60),side-dp(18)+extra) : 0;
-            lp.weight = typing ? 0 : 1;
-            statusTitle.setLayoutParams(lp);
-            LinearLayout.LayoutParams title = (LinearLayout.LayoutParams) modeTitle.getLayoutParams();
-            title.width = 0;
-            title.weight = 1;
-            modeTitle.setLayoutParams(title);
-        }
+        if (!landscape) statusTitle.setTextSize(typing ? 15 : 18);
         if (currentTab == TAB_GAMEPAD && gamepadFullscreen && gamepadView.getLayoutMode() == GamepadView.LAYOUT_XBOX) root.setBackgroundColor(0xff141518);
         else if (currentTab == TAB_GAMEPAD) root.setBackgroundColor(Ui.BG);
         else root.setBackground(Glass.background());

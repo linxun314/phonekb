@@ -18,14 +18,13 @@ public class PowerButtonView extends View {
 
     private static final long HOLD_MS = 600;
 
-    private final Paint bgPaint = Ui.fill(Ui.SURFACE_2);
-    private final Paint pressPaint = Ui.fill(Ui.KEY_PRESSED);
+    private final Paint ring = Ui.fill(0xff9985ed);
     private final Paint iconPaint = Ui.fill(Ui.TEXT);
     private final Paint iconDimPaint = Ui.fill(Ui.TEXT_DIM);
     private final RectF rect = new RectF();
     private final RectF iconBox = new RectF();
     private final Handler handler = new Handler(Looper.getMainLooper());
-    private final float radius;
+    private long began;
 
     private Listener listener;
     private boolean pressed;
@@ -34,7 +33,7 @@ public class PowerButtonView extends View {
     private final Runnable fire = new Runnable() {
         @Override
         public void run() {
-            if (!pressed) return;
+            if (!pressed || fired || !isShown() || !hasWindowFocus()) return;
             fired = true;
             performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
             if (listener != null) listener.onPowerLongPress();
@@ -44,7 +43,10 @@ public class PowerButtonView extends View {
 
     public PowerButtonView(Context context) {
         super(context);
-        radius = Ui.dp(context, 12);
+        setContentDescription("长按 0.6 秒发送电源键");
+        ring.setStyle(Paint.Style.STROKE);
+        ring.setStrokeCap(Paint.Cap.ROUND);
+        ring.setStrokeWidth(2 * getResources().getDisplayMetrics().density);
     }
 
     public void setListener(Listener listener) {
@@ -69,14 +71,41 @@ public class PowerButtonView extends View {
     @Override
     protected void onDraw(Canvas canvas) {
         super.onDraw(canvas);
-        canvas.drawRoundRect(rect, radius, radius, pressed ? pressPaint : bgPaint);
+        if (pressed) {
+            float progress = Math.min(1f,(android.os.SystemClock.uptimeMillis()-began)/(float)HOLD_MS);
+            float inset = rect.width()*.09f;
+            canvas.drawArc(inset,inset,getWidth()-inset,getHeight()-inset,-90,360*progress,false,ring);
+            if (!fired && progress<1) postInvalidateOnAnimation();
+        }
         Icons.draw(canvas, Icons.POWER, iconBox, fired ? iconDimPaint : iconPaint);
+    }
+
+    private void cancelHold() {
+        handler.removeCallbacks(fire);
+        pressed = fired = false;
+        invalidate();
+    }
+
+    @Override protected void onDetachedFromWindow() {
+        cancelHold();
+        super.onDetachedFromWindow();
+    }
+
+    @Override public void onWindowFocusChanged(boolean focused) {
+        super.onWindowFocusChanged(focused);
+        if (!focused) cancelHold();
+    }
+
+    @Override protected void onVisibilityChanged(View view,int visibility) {
+        super.onVisibilityChanged(view,visibility);
+        if (visibility!=VISIBLE && pressed) cancelHold();
     }
 
     @Override
     public boolean onTouchEvent(MotionEvent e) {
         switch (e.getActionMasked()) {
             case MotionEvent.ACTION_DOWN: {
+                began = android.os.SystemClock.uptimeMillis();
                 pressed = true;
                 fired = false;
                 handler.removeCallbacks(fire);
@@ -86,18 +115,15 @@ public class PowerButtonView extends View {
             }
             case MotionEvent.ACTION_MOVE: {
                 if (pressed && !rect.contains(e.getX(), e.getY())) {
-                    pressed = false;
-                    handler.removeCallbacks(fire);
-                    invalidate();
+                    cancelHold();
                 }
                 return true;
             }
+            case MotionEvent.ACTION_POINTER_DOWN:
+            case MotionEvent.ACTION_POINTER_UP:
             case MotionEvent.ACTION_UP:
             case MotionEvent.ACTION_CANCEL: {
-                handler.removeCallbacks(fire);
-                pressed = false;
-                fired = false;
-                invalidate();
+                cancelHold();
                 return true;
             }
             default:
