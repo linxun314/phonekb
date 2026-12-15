@@ -27,22 +27,31 @@ public final class PageKeysChecks {
                 for(int i=0;i<4;i++) {
                     long time=(long)i*interval;
                     if (!video.begin(up,strength,time)) throw new AssertionError("repeat blocked");
-                    byte[] right=video.nextReport();
-                    check(right[1],1); check(right[3],0);
-                    check(video.delayMs(),16);
-                    byte[] left=video.nextReport();
-                    check(left[1],-1); check(left[3],0);
-                    check(video.delayMs(),40);
-                    int total=0, elapsed=56;
+                    int x=0, total=0, elapsed=0;
+                    for (int n=0;n<4;n++) {
+                        byte[] move=video.nextReport();
+                        check(move[0],0); check(move[2],0); check(move[3],0);
+                        x+=move[1];
+                        if (n==1) check(x,20);
+                        check(video.delayMs(),n==3?120:16);
+                        elapsed+=video.delayMs();
+                        if (video.begin(!up,strength,time+elapsed)) throw new AssertionError("overlap");
+                    }
+                    check(x,0);
+                    check(elapsed,168);
                     while(video.pending()) {
                         byte[] packet=video.nextReport();
                         check(packet[0],0); check(packet[1],0); check(packet[2],0);
+                        if (elapsed<interval && elapsed+video.delayMs()>interval && video.pending()
+                                && video.begin(up,strength,time+interval))
+                            throw new AssertionError("busy repeat accepted");
                         total+=packet[3];
                         elapsed+=video.delayMs();
                     }
                     check(total,expected);
-                    if (elapsed>=interval || video.begin(up,strength,time+150))
+                    if (elapsed>300 || video.begin(up,strength,time+150))
                         throw new AssertionError("overlap");
+                    if (elapsed-VideoScroll.GAP_MS>interval) i++; // busy at next repeat
                 }
             }
             video.cancel();

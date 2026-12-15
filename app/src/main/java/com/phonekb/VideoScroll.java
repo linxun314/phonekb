@@ -11,7 +11,7 @@ final class VideoScroll {
     boolean begin(boolean up,int strength,long now) {
         if (now<nextAllowed || remaining!=0) return false;
         nextAllowed=now+180;
-        wakeSteps=2;
+        wakeSteps=4;
         remaining=strength==0?3:strength==2?8:5;
         step=up?4:-4;
         return true;
@@ -21,9 +21,9 @@ final class VideoScroll {
     byte[] nextReport() {
         if (remaining==0) return null;
         if (wakeSteps>0) {
-            boolean outward=wakeSteps--==2;
-            delay=outward ? GAP_MS : 40;
-            return new byte[]{0,(byte)(outward?1:-1),0,0};
+            boolean outward=wakeSteps-- > 2;
+            delay=wakeSteps==0 ? 120 : GAP_MS;
+            return new byte[]{0,(byte)(outward?10:-10),0,0};
         }
         remaining--;
         delay=GAP_MS;
