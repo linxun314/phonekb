@@ -302,7 +302,7 @@ public class MainActivity extends Activity {
         }
 
         footer = new TextView(this);
-        footer.setText("PhoneKB v0.52.0 · 蓝牙 HID · 平板 / 电脑 · 键盘 / 触控板 / 媒体 / 手柄");
+        footer.setText("PhoneKB v0.53.0 · 蓝牙 HID · 平板 / 电脑 · 键盘 / 触控板 / 媒体 / 手柄");
         footer.setTextColor(Ui.TEXT_DIM);
         footer.setTextSize(11);
         footer.setGravity(Gravity.CENTER);
@@ -2241,6 +2241,11 @@ public class MainActivity extends Activity {
         // Debug/test hook (v0.43.0): enter / leave the immersive gamepad, and toggle the cross keys.
         if (intent.hasExtra("gpcross")) {
             if (gamepadView != null) gamepadView.setCrossOn(intent.getIntExtra("gpcross", 1) != 0);
+        }
+        if (intent.getIntExtra("gpedit",0)==1) {
+            new Handler(Looper.getMainLooper()).postDelayed(() -> {
+                if (gamepadView!=null && currentTab==TAB_GAMEPAD) gamepadView.editXbox();
+            },2100);
         }
         if (intent.getIntExtra("gpfull", 0) == 1) {
             new Handler(Looper.getMainLooper()).postDelayed(() -> {

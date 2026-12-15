@@ -302,10 +302,17 @@ public final class GamepadView extends View {
     private int ry;
     private boolean blankPressed;
 
+    private final XboxEditor editor;
+    private final RectF crossBounds = new RectF();
+    private final RectF[] movable = {stickLRect,stickRRect,crossBounds,l2.rect,l1.rect,
+            r1.rect,r2.rect,select.rect,start.rect,x.rect,y.rect,b.rect,a.rect};
+    private int toolPressed = -1;
+
     public GamepadView(Context c, HidManager hid) {
         super(c);
         this.hid = hid;
         this.prefs = c.getSharedPreferences("phonekb", Context.MODE_PRIVATE);
+        editor = new XboxEditor(prefs);
         padScale = clampScale(prefs.getFloat("gp_pad_scale", SCALE_DEFAULT));
         btnScale = clampScale(prefs.getFloat("gp_btn_scale", SCALE_DEFAULT));
         hatCompat = prefs.getBoolean("gp_hat_compat", false);
@@ -734,12 +741,13 @@ public final class GamepadView extends View {
      * 1 = tap A, 2 = right stick drag, 3 = left stick drag, 4 = every face/shoulder key once.
      */
     public void debugSyntheticTouch(final int scenario) {
-        if (scenario == 7) {
+        if (scenario == 7 || scenario == 8) {
             // Detached probe exercises the production touch handler, never the connected host.
             GamepadView probe = new GamepadView(getContext(),null);
             probe.haptics = false;
             probe.layout(0,0,getWidth(),getHeight());
-            probe.verifySticks();
+            if (scenario==8) probe.verifyEditor();
+            else probe.verifySticks();
             return;
         }
         final android.os.Handler handler = new android.os.Handler(android.os.Looper.getMainLooper());
@@ -782,6 +790,41 @@ public final class GamepadView extends View {
                     debugEvent(downAt, downAt + 70, MotionEvent.ACTION_UP, x, y)), at + 70);
             at += 220;
         }
+    }
+
+    private void probeDrag(RectF key,float dx,float dy) {
+        float px=key.centerX(), py=key.centerY();
+        long now=SystemClock.uptimeMillis();
+        for (int action:new int[]{MotionEvent.ACTION_DOWN,MotionEvent.ACTION_MOVE,MotionEvent.ACTION_UP}) {
+            MotionEvent event=MotionEvent.obtain(now,now,action,action==0?px:px+dx,action==0?py:py+dy,0);
+            onTouchEvent(event);
+            event.recycle();
+            layout();
+        }
+    }
+
+    private void verifyEditor() {
+        editXbox();
+        activateTool(1);
+        float original=a.rect.centerY(), other=x.rect.centerY(), delta=dp(12);
+        probeDrag(a.rect,0,delta);
+        boolean ok=Math.abs(a.rect.centerY()-original-delta)<1 && x.rect.centerY()>other;
+        activateTool(2);
+        probeDrag(a.rect,0,delta);
+        float moved=a.rect.centerY();
+        ok &= Math.abs(moved-original-2*delta)<1 && Math.abs(x.rect.centerY()-other-delta)<1;
+        probeDrag(a.rect,x.rect.centerX()-a.rect.centerX(),x.rect.centerY()-moved);
+        ok &= a.rect.centerY()==moved && !a.pressed && pointers.isEmpty();
+        probeDrag(a.rect,0,getHeight());
+        ok &= a.rect.centerY()==moved;
+        activateTool(1);
+        ok &= a.rect.centerY()==original;
+        activateTool(0);
+        activateTool(2);
+        ok &= tpOpen;
+        activateTool(2);
+        android.util.Log.i("PhoneKB-GP","editor group/single/collision/reset/close/overlay passed="
+                +(ok && !tpOpen && !editor.editing));
     }
 
     private void verifySticks() {
@@ -1042,19 +1085,20 @@ public final class GamepadView extends View {
         discRect.setEmpty();
         touchChipRect.setEmpty(); tpChipRect.setEmpty();
         fsChipRect.setEmpty(); exitChipRect.setEmpty();
-        float t = g.top, end = t+g.row, edge = w*.035f, sw = g.shoulder;
+        float t = g.top, end = t+g.row, edge = w*.035f;
+        float sw = Math.min(g.shoulder, Math.max(48,(w/2-edge-106)/2));
         l2.rect.set(edge*d,t*d,(edge+sw)*d,end*d);
         l1.rect.set((edge+sw+7)*d,t*d,(edge+2*sw+7)*d,end*d);
         r2.rect.set((w-edge-sw)*d,t*d,(w-edge)*d,end*d);
         r1.rect.set((w-edge-2*sw-7)*d,t*d,(w-edge-sw-7)*d,end*d);
-        chipRect.set((w/2-42)*d,t*d,(w/2+42)*d,end*d);
+        float half = Math.min(116,Math.max(96,w/2-edge-2*sw-10));
+        editor.bar.set(w/2-half,t,w/2+half,t+Math.max(48,g.row));
+        chipRect.set(editor.bar.left*d,t*d,editor.bar.right*d,editor.bar.bottom*d);
         select.rect.set((w/2-g.menu-7)*d,(end+6)*d,(w/2-7)*d,(end+6+g.row)*d);
         start.rect.set((w/2+7)*d,(end+6)*d,(w/2+g.menu+7)*d,(end+6+g.row)*d);
 
         center(stickLRect,g.lx,g.ly,g.stick,d);
         center(stickRRect,g.rx,g.ry,g.stick,d);
-        stickLZone.set(stickLRect); stickRZone.set(stickRRect);
-        stickLZone.inset(-6*d,-6*d); stickRZone.inset(-6*d,-6*d);
         if (crossOn) {
             crossCx = g.dx*d; crossCy = g.dy*d;
             crossArm = crossThick = g.cell*d;
@@ -1069,6 +1113,20 @@ public final class GamepadView extends View {
         center(b.rect,g.fx+g.reach,g.fy,g.face,d);
         center(a.rect,g.fx,g.fy+g.reach,g.face,d);
         x.radius = y.radius = a.radius = b.radius = g.face*d;
+        if (crossOn) center(crossBounds,g.dx,g.dy,1.5f*g.cell,d);
+        else crossBounds.setEmpty();
+        editor.arrange(w,h,d,movable);
+        if (crossOn) {
+            float dx=crossBounds.centerX()-crossCx, dy=crossBounds.centerY()-crossCy;
+            crossCx+=dx; crossCy+=dy;
+            cUp.rect.offset(dx,dy); cDown.rect.offset(dx,dy);
+            cLeft.rect.offset(dx,dy); cRight.rect.offset(dx,dy);
+        }
+        stickLZone.set(stickLRect); stickRZone.set(stickRRect);
+        float slop=Math.min(6*d,Math.max(0,Math.max(
+                Math.abs(stickLRect.centerX()-stickRRect.centerX()),
+                Math.abs(stickLRect.centerY()-stickRRect.centerY()))-stickLRect.width())/2);
+        stickLZone.inset(-slop,-slop); stickRZone.inset(-slop,-slop);
     }
 
     private void xboxStick(Canvas c, RectF area, int horizontal, int vertical) {
@@ -1140,36 +1198,36 @@ public final class GamepadView extends View {
         xboxStick(c,stickLRect,lx,ly);
         xboxStick(c,stickRRect,rx,ry);
         if (crossOn) drawCrossPlate(c,connected);
-        float cx = chipRect.centerX(), cy = chipRect.centerY(), u = chipRect.height()/48;
+        float density=getResources().getDisplayMetrics().density;
         c.save();
-        c.translate(cx,cy); c.scale(u,u);
-        satin.setStrokeWidth(1);
-        for (int i=0; i<12; i++) {
-            satin.setColor(i==5 ? 0xffff842b : 0xff65676d);
-            float n = 52+i*6;
-            c.drawLine(n,-2,n,2,satin); c.drawLine(-n,-2,-n,2,satin);
-        }
-        bodyPath.rewind();
-        bodyPath.moveTo(-23,-12); bodyPath.lineTo(-1,4); bodyPath.lineTo(-14,1);
-        bodyPath.lineTo(-17,11); bodyPath.close();
-        satin.setColor(0xffff7c21);
-        c.drawPath(bodyPath,satin);
-        satin.setColor(0xffeeeeee);
-        for (int i=0;i<3;i++) c.drawCircle(7+i*7,0,1.8f,satin);
+        c.scale(density,density);
+        editor.draw(c,toolPressed,fullscreen,tpOpen);
         c.restore();
         drawTouchpadOverlay(c,connected);
     }
 
-    private void xboxMenu() {
+    void editXbox() {
         releaseAll();
-        new android.app.AlertDialog.Builder(getContext())
-                .setItems(new String[]{fullscreen ? "退出全屏" : "进入全屏", "手柄设置", "按键映射",
-                        tpOpen ? "关闭触控板" : "打开触控板"}, (dialog,i) -> {
-                    if (i == 0) setFullscreen(!fullscreen);
-                    else if (i == 1) showSettingsDialog();
-                    else if (i == 2) showMappingDialog();
-                    else setTouchpadOpen(!tpOpen);
-                }).show();
+        setTouchpadOpen(false);
+        layout();
+        editor.begin();
+        invalidate();
+    }
+
+    private int toolAt(float x,float y) {
+        return chipRect.contains(x,y) ? (int)((x-chipRect.left)*(editor.editing?4:3)/chipRect.width()) : -1;
+    }
+
+    private void activateTool(int index) {
+        if (editor.editing) editor.command(index);
+        else {
+            releaseAll();
+            if (index==0) setFullscreen(!fullscreen);
+            else if (index==1) showSettingsDialog();
+            else setTouchpadOpen(!tpOpen);
+        }
+        layout();
+        invalidate();
     }
 
     /** The cross d-pad is one connected plate; each arm is still its own button. */
@@ -1294,11 +1352,22 @@ public final class GamepadView extends View {
     @Override
     public boolean onTouchEvent(MotionEvent e) {
         int action = e.getActionMasked();
-        if (action == MotionEvent.ACTION_DOWN) {
-            if (xboxActive && chipRect.contains(e.getX(),e.getY())) {
-                xboxMenu();
-                return true;
+        if (action==MotionEvent.ACTION_DOWN) toolPressed=toolAt(e.getX(),e.getY());
+        if (toolPressed>=0) {
+            int index=toolPressed;
+            if (action==MotionEvent.ACTION_UP || action==MotionEvent.ACTION_CANCEL) {
+                toolPressed=-1;
+                if (action==MotionEvent.ACTION_UP && index==toolAt(e.getX(),e.getY())) activateTool(index);
             }
+            invalidate();
+            return true;
+        }
+        if (editor.editing) {
+            editor.touch(e,getResources().getDisplayMetrics().density);
+            invalidate();
+            return true;
+        }
+        if (action == MotionEvent.ACTION_DOWN) {
             if (fullscreen) {
                 if (exitChipRect.contains(e.getX(), e.getY())) {
                     exitChipPressed = true;
@@ -1306,11 +1375,6 @@ public final class GamepadView extends View {
                     invalidate();
                     return true;
                 }
-            }
-            if (!fullscreen && chipRect.contains(e.getX(), e.getY())) {
-                buzz(10);
-                showSettingsDialog();
-                return true;
             }
             if (touchChipRect.contains(e.getX(), e.getY())) {
                 buzz(10);
@@ -1330,10 +1394,8 @@ public final class GamepadView extends View {
                 invalidate();
                 return true;
             }
-            // The in-page touch pad is a real, visible panel: it owns every touch inside it, even
-            // when a freely moved key happens to sit underneath. Without this the pad would fire
-            // the key below it, and holding there would arm the layout editor by accident.
-            if (!tpOpen && touchMode == TOUCH_PANEL && inTouchArea(e.getX(), e.getY())) {
+            if (!tpOpen && touchMode == TOUCH_PANEL && hit(e.getX(),e.getY())==null
+                    && inTouchArea(e.getX(), e.getY())) {
                 blankPressed = false;
                 startTouchPad(e, e.getActionIndex());
                 return true;
@@ -2225,7 +2287,17 @@ public final class GamepadView extends View {
         title.setTypeface(null, android.graphics.Typeface.BOLD);
         box.addView(title);
 
+        TextView position = new TextView(ctx);
+        position.setText("编辑按键位置  ·  拖动调整，点整组切换 ABXY 单键");
+        position.setTextColor(Ui.ACCENT);
+        position.setTextSize(13);
+        position.setMinHeight(dpi(48));
+        position.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        position.setOnClickListener(v -> { dialog.dismiss(); editXbox(); });
+        box.addView(position);
+
         TextView mapEntry = new TextView(ctx);
+        mapEntry.setMinHeight(dpi(48));
         mapEntry.setText("按键映射 · 每个键改成别的功能（配置 1/2/3 · 面键布局）");
         mapEntry.setTextColor(Ui.ACCENT);
         mapEntry.setTextSize(12);
