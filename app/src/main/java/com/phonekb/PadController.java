@@ -237,8 +237,10 @@ public final class PadController {
         if (PadGestures.edge()) gain *= edgeGain(dx, dy, x, y);
         accumX += dx * gain;
         accumY += dy * gain;
-        int mx = (int) accumX;
-        int my = (int) accumY;
+        // Nearest integer with symmetric ties. Carry the signed residual, so
+        // subpixel movements accumulate without a full pixel of directional lag.
+        int mx = (int)Math.rint(accumX);
+        int my = (int)Math.rint(accumY);
         if (mx != 0 || my != 0) {
             hid.mouseMove(mx, my, eventTime);
             accumX -= mx;

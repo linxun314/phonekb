@@ -17,8 +17,6 @@ import android.util.Log;
 
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * Owns the Android Bluetooth HID device (peripheral) profile and sends input reports.
@@ -154,9 +152,6 @@ public final class HidManager implements PadController.Output {
         }
     }
 
-    /** Last pacing gap actually used, so the timing log can show the cadence we are running at. */
-    static final class MouseStats { static long lastGap; }
-
     private static long rateStartAt;
     private static int rateCount;
 
@@ -196,17 +191,17 @@ public final class HidManager implements PadController.Output {
                 + " · " + takeReportRate();
     }
 
-    private final AtomicInteger pendDx = new AtomicInteger();
-    private final AtomicInteger pendDy = new AtomicInteger();
-    private volatile long pendEventTime;
-    private final AtomicBoolean mouseFlushQueued = new AtomicBoolean(false);
-    /**
-     * The coalescing timer runs on its own thread. It used to be posted on the main looper, which
-     * meant a busy UI thread (drawing the page every frame) could push every flush back by a whole
-     * frame - that alone was up to ~16 ms of jitter on top of Bluetooth latency.
-     */
+    // One outstanding timer OR executor job. Collect both axes until the sender is
+    // ready, so a delayed timer cannot be overtaken by a new leading-edge move.
+    private final Object motionLock = new Object();
+    private int pendingX, pendingY;
+    private long pendingTouchAt, lastMotionAt;
+    private BluetoothDevice motionHost;
+    private boolean motionQueued;
     private volatile Handler mouseHandler;
-    private volatile long lastMouseFlushAt;
+    private final Runnable sendMotion = this::flushMouseMove;
+    private final Runnable queueMotion = () -> sendExecutor.execute(sendMotion);
+
     /** Hard floor for the pacing gap, so a bad pref cannot turn the link into a packet storm. */
     private static final long MOUSE_GAP_MIN_MS = 1;
     /**
@@ -1109,22 +1104,22 @@ public final class HidManager implements PadController.Output {
      */
     public void mouseMove(int dx, int dy, long eventTimeMs) {
         if (dx == 0 && dy == 0) return;
-        final long now = SystemClock.uptimeMillis();
-        final long gap = Math.max(MOUSE_GAP_MIN_MS, mouseGapMs);
-        MouseStats.lastGap = gap;
-        if (now - lastMouseFlushAt >= gap) {
-            // Leading edge: the first move of a burst goes out right away instead of waiting for the
-            // merge window, so the pointer starts moving in the same frame the finger does.
-            lastMouseFlushAt = now;
-            dispatchMouse(dx, dy, eventTimeMs);
-            return;
-        }
-        pendDx.addAndGet(dx);
-        pendDy.addAndGet(dy);
-        pendEventTime = eventTimeMs;
-        if (mouseFlushQueued.compareAndSet(false, true)) {
-            mouseHandler().postDelayed(this::flushMouseMove,
-                    Math.max(1L, gap - (now - lastMouseFlushAt)));
+        synchronized (motionLock) {
+            BluetoothDevice current = host;
+            if (current == null || state != STATE_CONNECTED) return;
+            if (motionHost != current) {
+                pendingX = pendingY = 0;
+                lastMotionAt = 0;
+                motionHost = current;
+            }
+            pendingX += dx;
+            pendingY += dy;
+            pendingTouchAt = eventTimeMs;
+            if (motionQueued) return;
+            motionQueued = true;
+            long due = lastMotionAt + Math.max(MOUSE_GAP_MIN_MS, mouseGapMs);
+            if (due <= SystemClock.uptimeMillis()) queueMotion.run();
+            else mouseHandler().postAtTime(queueMotion, due);
         }
     }
 
@@ -1142,40 +1137,47 @@ public final class HidManager implements PadController.Output {
         }
     }
 
+    // Only runs on the serial HID executor. Snapshot as late as possible and
+    // release the lock before calling Bluetooth, which can block under load.
     private void flushMouseMove() {
-        mouseFlushQueued.set(false);
-        lastMouseFlushAt = SystemClock.uptimeMillis();
-        final int dx0 = pendDx.getAndSet(0);
-        final int dy0 = pendDy.getAndSet(0);
-        if (dx0 == 0 && dy0 == 0) return;
-        dispatchMouse(dx0, dy0, pendEventTime);
-    }
-
-    private void dispatchMouse(final int dx0, final int dy0, final long eventTimeMs) {
-        final BluetoothDevice d = host;
-        final BluetoothHidDevice h = hid;
-        if (d == null || h == null || state != STATE_CONNECTED) return;
-        sendExecutor.execute(() -> {
-            int dx = dx0;
-            int dy = dy0;
-            final long started = SystemClock.uptimeMillis();
-            try {
-                while (dx != 0 || dy != 0) {
-                    int sx = clamp(dx);
-                    int sy = clamp(dy);
-                    byte[] r = new byte[4];
-                    r[1] = (byte) sx;
-                    r[2] = (byte) sy;
-                    h.sendReport(d, HidConstants.REPORT_MOUSE, r);
-                    dx -= sx;
-                    dy -= sy;
+        final BluetoothDevice target;
+        final BluetoothHidDevice proxy;
+        final int totalX, totalY;
+        final long touchAt, started;
+        synchronized (motionLock) {
+            totalX = pendingX;
+            totalY = pendingY;
+            pendingX = pendingY = 0;
+            motionQueued = false;
+            target = motionHost;
+            proxy = hid;
+            if ((totalX == 0 && totalY == 0) || target == null || proxy == null
+                    || target != host || state != STATE_CONNECTED) return;
+            touchAt = pendingTouchAt;
+            lastMotionAt = started = SystemClock.uptimeMillis();
+        }
+        // Split a large diagonal into collinear steps, preserving the exact total.
+        int parts = 1 + (Math.max(Math.abs(totalX),Math.abs(totalY))-1)/127;
+        int dx = totalX, dy = totalY;
+        try {
+            for (int n=parts; n>0; n--) {
+                int x = dx/n, y = dy/n;
+                if (target != host || state != STATE_CONNECTED) return;
+                if (!proxy.sendReport(target, HidConstants.REPORT_MOUSE,
+                        new byte[]{0,(byte)x,(byte)y,0})) {
+                    dropCount++;
+                    return;
                 }
-                recordPointerLatency(eventTimeMs, (int) (SystemClock.uptimeMillis() - started));
-                if (timingLog) Log.i(TAG, "mouse ctx=" + (int) MouseStats.lastGap + "ms dx=" + dx0 + " dy=" + dy0);
-            } catch (Exception e) {
-                Log.w(TAG, "mouse flush failed", e);
+                dx -= x;
+                dy -= y;
             }
-        });
+            long done = SystemClock.uptimeMillis();
+            recordPointerLatency(touchAt,(int)(done-started));
+            if (timingLog) Log.i(TAG, "mouse ctx=" + mouseGapMs + "ms dx=" + totalX
+                    + " dy=" + totalY + " age=" + (done-touchAt) + " cost=" + (done-started));
+        } catch (Exception e) {
+            Log.w(TAG, "mouse flush failed", e);
+        }
     }
 
     public void mouseWheel(int steps) {
