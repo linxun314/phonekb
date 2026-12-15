@@ -51,7 +51,31 @@ public final class VolumeRemoteService extends AccessibilityService {
                 && getSystemService(AudioManager.class).getMode()==AudioManager.MODE_NORMAL;
     }
 
+    private final VideoScroll video=new VideoScroll();
+    private android.bluetooth.BluetoothDevice videoHost;
+    private final Runnable videoTick=this::sendVideoStep;
+
+    private void cancelVideo() {
+        main.removeCallbacks(videoTick);
+        video.cancel();
+        videoHost=null;
+    }
+
+    private void sendVideoStep() {
+        HidManager hid=HidManager.get(this);
+        if (!ready() || videoHost==null || !videoHost.equals(hid.getHost())
+                || options.getInt("mode",0)!=VideoScroll.MODE) {
+            cancelVideo();
+            return;
+        }
+        int amount=video.next();
+        if (amount!=0) hid.remotePage(true,amount);
+        if (video.pending()) main.postDelayed(videoTick,VideoScroll.GAP_MS);
+        else videoHost=null;
+    }
+
     private void releaseRoute() {
+        cancelVideo();
         main.removeCallbacks(monitor);
         keys.reset();
         if (session==null) return;
@@ -140,7 +164,7 @@ public final class VolumeRemoteService extends AccessibilityService {
     }
 
     @Override public void onAccessibilityEvent(AccessibilityEvent event) {}
-    @Override public void onInterrupt() { keys.reset(); }
+    @Override public void onInterrupt() { keys.reset(); cancelVideo(); }
 
     @Override protected boolean onKeyEvent(KeyEvent event) {
         int code=event.getKeyCode();
@@ -165,6 +189,11 @@ public final class VolumeRemoteService extends AccessibilityService {
             HidManager hid=HidManager.get(this);
             boolean up=plus^options.getBoolean("reverse",false);
             switch (options.getInt("mode",0)) {
+                case VideoScroll.MODE:
+                    if (!video.begin(up,options.getInt("video_strength",1),SystemClock.elapsedRealtime())) return;
+                    videoHost=hid.getHost();
+                    sendVideoStep();
+                    break;
                 case 1: hid.remotePage(false,up?HidConstants.KEY_PAGE_UP:HidConstants.KEY_PAGE_DOWN); break;
                 case 2: hid.remotePage(true,up?1:-1); break;
                 case 3: hid.remotePage(false,up?HidConstants.KEY_LEFT:HidConstants.KEY_RIGHT); break;

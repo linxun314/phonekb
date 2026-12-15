@@ -19,6 +19,31 @@ public final class PageKeysChecks {
             check(k.handle(false,code,true,1,5000,true,interval),PageKeys.PASS);
             check(k.handle(true,code,true,2,6000,true,interval),PageKeys.PASS);
         }
+        for(int strength=0;strength<3;strength++) for(boolean up:new boolean[]{true,false}) {
+            VideoScroll video=new VideoScroll();
+            int expected=new int[]{12,20,32}[strength]*(up?1:-1);
+            for(int interval:new int[]{250,500,750,1000}) {
+                video.cancel();
+                for(int i=0;i<4;i++) {
+                    long time=(long)i*interval;
+                    if (!video.begin(up,strength,time)) throw new AssertionError("repeat blocked");
+                    int total=0, elapsed=0;
+                    while(video.pending()) {
+                        total+=video.next();
+                        elapsed+=VideoScroll.GAP_MS;
+                    }
+                    check(total,expected);
+                    if (elapsed>=interval || video.begin(up,strength,time+150))
+                        throw new AssertionError("overlap");
+                }
+            }
+            video.cancel();
+            video.begin(up,strength,0);
+            video.next();
+            video.cancel();
+            check(video.next(),0);
+        }
+        System.out.println("VideoScroll: strengths, directions, cooldown, repeat and cancel passed");
         System.out.println("PageKeys: both keys, four intervals, release and cancellation passed");
     }
 }

@@ -138,16 +138,30 @@ public class MainActivity extends Activity {
                 }).show();
     }
 
-    private void remoteOptions() {
+    private void remoteOptions() { remoteOptions(false); }
+
+    private void remoteOptions(boolean previewVideo) {
         SharedPreferences p=getSharedPreferences(VolumeRemoteService.PREFS,MODE_PRIVATE);
         LinearLayout box=new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(dp(20),dp(8),dp(20),dp(8));
         android.widget.Spinner mode=new android.widget.Spinner(this);
         mode.setAdapter(new android.widget.ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,
-                new String[]{"上下方向键","Page Up / Page Down","鼠标滚轮","左右方向键"}));
-        mode.setSelection(p.getInt("mode",0));
+                new String[]{"上下方向键","Page Up / Page Down","鼠标滚轮","左右方向键","短视频模式"}));
+        mode.setSelection(previewVideo ? VideoScroll.MODE : p.getInt("mode",0));
         box.addView(mode,-1,dp(52));
+        android.widget.Spinner strength=new android.widget.Spinner(this);
+        strength.setAdapter(new android.widget.ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,
+                new String[]{"滑动力度 · 轻度","滑动力度 · 标准","滑动力度 · 强力"}));
+        strength.setSelection(p.getInt("video_strength",1));
+        strength.setVisibility(mode.getSelectedItemPosition()==VideoScroll.MODE?View.VISIBLE:View.GONE);
+        box.addView(strength,-1,dp(48));
+        mode.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() {
+            public void onItemSelected(android.widget.AdapterView<?> parent,View v,int index,long id) {
+                strength.setVisibility(index==VideoScroll.MODE?View.VISIBLE:View.GONE);
+            }
+            public void onNothingSelected(android.widget.AdapterView<?> parent) {}
+        });
         android.widget.CheckBox reverse=new android.widget.CheckBox(this);
         android.widget.CheckBox repeat=new android.widget.CheckBox(this);
         android.widget.CheckBox vibrate=new android.widget.CheckBox(this);
@@ -173,6 +187,7 @@ public class MainActivity extends Activity {
         new AlertDialog.Builder(this).setTitle("息屏遥控").setView(scroll)
                 .setNegativeButton("取消",null).setPositiveButton("保存",(dialog,which)->
                         p.edit().putInt("mode",mode.getSelectedItemPosition())
+                        .putInt("video_strength",strength.getSelectedItemPosition())
                         .putBoolean("reverse",reverse.isChecked()).putBoolean("repeat",repeat.isChecked())
                         .putBoolean("vibrate",vibrate.isChecked())
                         .putInt("interval",times[speed.getSelectedItemPosition()]).apply()).show();
@@ -413,7 +428,7 @@ public class MainActivity extends Activity {
         }
 
         footer = new TextView(this);
-        footer.setText("PhoneKB v0.58.2 · 蓝牙 HID · 平板 / 电脑 · 键盘 / 触控板 / 媒体 / 手柄");
+        footer.setText("PhoneKB v0.59.0 · 蓝牙 HID · 平板 / 电脑 · 键盘 / 触控板 / 媒体 / 手柄");
         footer.setTextColor(Ui.TEXT_DIM);
         footer.setTextSize(11);
         footer.setGravity(Gravity.CENTER);
@@ -2052,8 +2067,9 @@ public class MainActivity extends Activity {
                 if (hid != null) hid.disconnectCurrent();
             }, ms);
         }
-        if (intent.getIntExtra("remoteoptions",0)==1)
-            new Handler(Looper.getMainLooper()).postDelayed(this::remoteOptions,900);
+        int preview=intent.getIntExtra("remoteoptions",0);
+        if (preview==1 || preview==2)
+            new Handler(Looper.getMainLooper()).postDelayed(()->remoteOptions(preview==2),900);
         if (intent.getIntExtra("padcheck",0)==1) PadProbe.check(this);
         if (intent.hasExtra("mousetest")) {
             int ms = intent.getIntExtra("mousetest", 0);
