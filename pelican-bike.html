@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>鹈鹕的春日骑行</title>
+<style>
+body{margin:0;background:#b3e5ee;overflow:hidden}
+svg{display:block;width:100vw;height:100dvh;touch-action:manipulation}
+</style>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 800" stroke-linejoin="round" stroke-linecap="round" role="img" aria-label="系红围巾的白鹈鹕骑着绿色自行车穿过花田。点击或按空格暂停和继续。">
+<defs>
+ <linearGradient id="sky" x2="0" y2="1"><stop stop-color="#83d4ed"/><stop offset=".72" stop-color="#fff8d9"/></linearGradient>
+ <path id="cloud" d="M0 0Q2-23 40-23C36-79 123-91 136-41Q178-53 188-19Q224-20 230 0Z" fill="#fffdf0"/>
+ <g id="tree"><path fill="#42997d" d="M0 0C-67 0-20-163 0-163S65 0 0 0"/><path stroke="#29655a" stroke-width="6" fill="none" d="M0 26V-99M0-36l-17-19M0-62l13-14"/></g>
+ <g id="flower"><path d="M0 0v28q-20-3-18-14Q-5 14 0 25Q3 12 16 10Q16 22 0 28" fill="#37875f" stroke="#37875f" stroke-width="3"/><path fill="currentColor" d="M0-7C-13-28-24-5-10 0C-29 9-8 21 0 9C10 24 25 7 11 1C29-10 7-23 0-7"/><circle r="6" fill="#ffb638"/></g>
+ <g id="wheel">
+  <circle r="109" fill="none" stroke="#203d48" stroke-width="15"/>
+  <circle r="102" fill="none" stroke="#fff1c7" stroke-width="6"/>
+  <circle r="98" fill="none" stroke="#456679" stroke-width="3"/>
+  <g id="spokes" stroke="#547783" stroke-width="1.8"/>
+  <rect x="-6" y="-94" width="12" height="29" rx="5" fill="#ffb23b" stroke="#25424b" stroke-width="3"/>
+ </g>
+ <path id="frame" d="M411 584L502 443L577 559L411 584M518 469L732 423L577 559M718 368L787 584"/>
+ <g id="foot" stroke="#273949" stroke-width="5">
+  <rect x="-28" y="-4" width="56" height="11" rx="5" fill="#364958"/>
+  <path fill="currentColor" d="M-22-23Q-28-5-16-5H37Q47-7 36-14L41-19Q26-26 8-25L-6-33Z"/>
+  <path d="M36-14l-19-3" stroke="#ce662d" stroke-width="3"/>
+ </g>
+</defs>
+<rect x="-5000" width="11200" height="800" fill="url(#sky)"/>
+<circle cx="974" cy="155" r="97" fill="#fff3b3" opacity=".45"/>
+<circle cx="974" cy="155" r="80" fill="#ffdf78"/>
+<g id="distance"/>
+<rect x="-5000" y="625" width="11200" height="175" fill="#ffdc9c"/>
+<g id="road"/>
+<ellipse cx="596" cy="701" rx="332" ry="16" fill="#cd8852" opacity=".42"/>
+<g stroke="#233b49" stroke-width="6" fill="none">
+ <use id="rear" href="#wheel"/>
+ <use id="front" href="#wheel"/>
+ <path id="farLeg" stroke-width="19"/>
+ <path id="farSkin" stroke="#e98232" stroke-width="10"/>
+ <path id="farCrank" stroke-width="10"/>
+ <use id="farFoot" href="#foot" color="#ee8930"/>
+ <path d="M419 571L574 525A34 34 0 1 1 580 593L411 599A15 15 0 0 1 419 571Z" stroke-width="5"/>
+ <use href="#frame" stroke-width="21"/>
+ <use href="#frame" stroke="#17af89" stroke-width="11"/>
+ <path d="M534 462L702 426M599 536L722 428" stroke="#88ebaf" stroke-width="3"/>
+ <circle cx="411" cy="584" r="10" fill="#eeeedd"/>
+ <circle cx="787" cy="584" r="10" fill="#eeeedd"/>
+ <circle cx="577" cy="559" r="35" fill="#dce9df"/>
+ <circle cx="577" cy="559" r="24" fill="#3d796e"/>
+ <path d="M457 433Q452 420 477 420L553 429Q576 444 531 447L476 451Q459 450 457 433Z" fill="#ad5938"/>
+ <path d="M719 370Q746 338 698 338H675" stroke-width="15"/>
+ <path d="M719 370Q746 338 698 338H675" stroke="#d6e7e0"/>
+ <path d="M677 338h30" stroke-width="21"/>
+ <path d="M677 338h30" stroke="#bd6543" stroke-width="10"/>
+ <path d="M738 393h17" stroke-width="10"/>
+ <path d="M748 393Q749 363 779 369L782 394Q763 405 748 393" fill="#ffc441"/>
+ <g id="bird" fill="#fffdf2">
+  <path id="ribbon" fill="#ef493a"/>
+  <path d="M453 362Q348 284 356 316L391 366Q350 352 388 383L460 406" fill="#36536a"/>
+  <path d="M597 211C615 276 540 276 484 292Q415 309 385 339C415 397 451 433 525 431C653 432 656 343 678 227Z"/>
+  <path fill="#c5e0df" stroke="none" d="M396 346Q480 436 582 390Q612 377 635 342Q611 438 492 425Q441 419 396 346"/>
+  <g id="head">
+   <path d="M598 237Q573 207 594 164L573 149Q590 144 607 151Q579 119 625 137C668 113 729 143 716 213L671 255" />
+   <path d="M675 204Q691 318 803 290Q853 277 913 230Z" fill="#ff9444"/>
+   <path d="M701 250Q747 304 820 269" stroke="#ffc365" stroke-width="9"/>
+   <path d="M682 187C731 176 899 198 924 222Q939 236 910 242L907 231Q775 241 674 213Q651 202 682 187Z" fill="#ffca46"/>
+   <path d="M717 197Q787 195 862 211" stroke="#fff09b" stroke-width="7"/>
+   <path d="M638 158q11-8 21-2" stroke-width="4"/>
+   <g id="eye"><ellipse rx="10" ry="14" fill="#203645" stroke="none"/><circle cx="3" cy="-5" r="3" stroke="none"/></g>
+   <ellipse cx="625" cy="209" rx="17" ry="9" stroke="none" fill="#ffb098"/>
+  </g>
+  <path d="M568 254Q617 284 666 264Q681 275 663 297Q610 312 552 279Z" fill="#fa5040"/>
+  <path d="M573 269Q599 286 638 285" stroke="#ff9671"/>
+  <path d="M539 256Q554 237 574 260Q581 293 550 290Q529 282 539 256Z" fill="#ee4435"/>
+  <path d="M486 319C531 277 585 334 674 321Q709 317 702 338Q697 347 684 344Q672 357 652 351C573 403 472 391 467 353" />
+  <path d="M505 359Q548 375 594 354M531 342q25 10 46 4" stroke="#a5c8cd" stroke-width="5"/>
+ </g>
+ <path id="nearCrank" stroke-width="13"/>
+ <circle cx="577" cy="559" r="8" fill="#fff5dc"/>
+ <path id="nearLeg" stroke-width="23"/>
+ <path id="nearSkin" stroke="#ffae38" stroke-width="13"/>
+ <use id="nearFoot" href="#foot" color="#ffae38"/>
+</g>
+<g id="verge"/>
+</svg>
+<script>
+const $=id=>document.getElementById(id), tau=2*Math.PI;
+const move=(id,x,y,r=0)=>$(id).setAttribute('transform',`translate(${x} ${y}) rotate(${r})`);
+const path=(id,d)=>$(id).setAttribute('d',d);
+const repeat=(n,fn)=>Array.from({length:n},(_,i)=>fn(i)).join('');
+$('spokes').innerHTML=repeat(10,i=>`<path transform="rotate(${18*i})" d="M0 -98V98"/>`);
+// Each strip repeats across the edges of the viewport.
+const strips=[];
+function strip(parent,speed,art){
+ const id='strip'+strips.length;
+ $(parent).insertAdjacentHTML('beforeend',`<g id="${id}"><g id="${id}Tile">${art}</g>${repeat(10,i=>`<use href="#${id}Tile" x="${1200*(i<5?i-5:i-4)}"/>`)}</g>`);
+ strips.push([id,speed]);
+}
+strip('distance',12,'<use href="#cloud" x="85" y="197"/><use href="#cloud" x="1022" y="255"/><use href="#cloud" transform="translate(427 94) scale(.46)"/>');
+strip('distance',32,'<path fill="#89c8bf" d="M0 433Q160 244 349 408T723 411T1050 385Q1130 443 1200 433V600H0Z"/>');
+strip('distance',64,'<path fill="#a6d781" d="M0 424Q175 481 297 461T670 488Q790 534 936 447T1200 424V605H0Z"/>');
+strip('distance',98,'<use href="#tree" x="147" y="536"/><use href="#tree" transform="translate(205 532) scale(.72)"/><use href="#tree" x="1070" y="547"/><path fill="#69bd80" d="M0 505Q210 565 444 504T840 519T1200 505V615H0Z"/>');
+const flowers=n=>repeat(n,i=>`<use href="#flower" color="${['#fffef1','#ff7857','#ffe775'][i%3]}" transform="translate(${(i+.5)*1200/n} ${i*37%43}) scale(${.45+i%5*.11})"/>`);
+strip('distance',178,'<path fill="#b6dc67" d="M0 561Q250 517 600 561T1200 561V625H0Z"/><g transform="translate(0 565)">'+flowers(31)+'</g>');
+strip('road',360,repeat(16,i=>`<path stroke="${i%2?'#edb872':'#fff0bf'}" stroke-width="6" stroke-linecap="round" d="M${i*75} ${643+i*23%92}h${15+i%4*10}"/>`));
+strip('verge',460,'<path fill="#82c45e" d="M0 760Q150 730 300 760T600 760T900 760T1200 760V1800H0Z"/><g transform="translate(0 741)">'+flowers(23)+'</g>');
+strip('distance',18,'<use href="#cloud" x="220" y="-115"/><use href="#cloud" x="738" y="-274"/>');
+strip('verge',530,'<path fill="#64b378" d="M0 1010Q300 860 600 1010T1200 1010V1800H0Z"/><g transform="translate(0 1100)">'+flowers(11)+'</g>');
+function leg(side,a,bob){
+ const x=577+44*Math.cos(a),y=559+44*Math.sin(a);
+ const hx=535,hy=410+bob,dx=x-13-hx,dy=y-23-hy;
+ // Equal-length thigh and shin, knee bent forward.
+ const k=Math.sqrt(100**2/(dx*dx+dy*dy)-.25);
+ const d=`M${hx} ${hy}L${hx+dx/2+dy*k} ${hy+dy/2-dx*k}L${x-13} ${y-23}`;
+ path(side+'Leg',d);path(side+'Skin',d);
+ path(side+'Crank',`M577 559L${x} ${y}`);
+ move(side+'Foot',x,y);
+}
+function draw(t){
+ const a=t*tau*.85,bob=3*Math.sin(2*a);
+ for(const [id,speed] of strips)move(id,-(speed*t%1200),0);
+ const rotation=t*360/116.5*180/Math.PI;
+ move('rear',411,584,rotation);move('front',787,584,rotation);
+ move('bird',0,bob);
+ $('head').setAttribute('transform',`rotate(${2*Math.sin(a)} 633 254)`);
+ $('eye').setAttribute('transform',`translate(653 181) scale(1 ${Math.min(1,.08+Math.abs(t%3.7-3)*11)})`);
+ const wave=i=>266+13*Math.sin(i*.22-t*7)*i/42-i*.48;
+ path('ribbon','M550 254'+repeat(43,i=>`L${550-i*6} ${wave(i)-12}`)+'l24 14'+repeat(43,j=>`L${298+j*6} ${wave(42-j)+13}`)+'Z');
+ leg('far',a+Math.PI,bob);leg('near',a,bob);
+}
+function resize(){
+ const width=Math.max(820,800*innerWidth/innerHeight);
+ const height=width*innerHeight/innerWidth;
+ document.querySelector('svg').setAttribute('viewBox',`${600-width/2} ${400-height/2} ${width} ${height}`);
+ document.body.style.background='linear-gradient(#83d4ed 50%,#82c45e 50%)';
+}
+let elapsed=0,last=performance.now(),playing=true;
+function tick(now){
+ if(playing){elapsed+=(now-last)/1000;draw(elapsed)}
+ last=now;requestAnimationFrame(tick);
+}
+function toggle(){playing=!playing}
+addEventListener('resize',resize);addEventListener('click',toggle);
+addEventListener('keydown',e=>{if(e.code==='Space'&&!e.repeat)toggle()});
+resize();draw(0);requestAnimationFrame(tick);
+</script>
+</html>
