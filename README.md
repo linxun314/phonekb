@@ -18,9 +18,11 @@
 
 ---
 
-## 开发版 v0.54.0
+## 开发版 v0.55.0
 
-本地构建号 88，尚未发布。下载按钮指向已公开的稳定版。
+PhoneKB 桌面图标采用紫色渐变背景和玻璃质感的 P 形指针。应用名称和操作方式保持不变。
+
+本地构建号 91，尚未发布。下载按钮指向已公开的稳定版。
 
 竖屏键盘页在触控区上方显示五项导航，保持原键盘高度。公共顶栏在旋转和更多之间提供电源键，按住 0.6 秒发送一次，提前松开或滑出取消。全屏手柄保持原样。其余常规竖屏页面用底栏切换。横屏用紧凑顶栏。点左上角蓝牙图标、未连接或设备名打开设备管理，右上角「•••」可切换平板或电脑、调整设置、查看帮助。点旋转图标切换方向，长按恢复跟随系统。
 
@@ -71,7 +73,7 @@
 
 ## 截图
 
-> 以下为改版前的真机记录，v0.54.0 的真机检查见[验证记录](docs/验证记录.md)。
+> 以下为改版前的真机记录，v0.55.0 的真机检查见[验证记录](docs/验证记录.md)。
 
 **电脑模式（控制 Windows 电脑）**
 
@@ -290,7 +292,7 @@ PhoneKB 不传输画面，只把手机当外设，所以延迟低、被控端干
 ### 命令行（不装 Android Studio，Windows）
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File tools/build.ps1 -Clean -VersionName 0.54.0 -VersionCode 90
+powershell -ExecutionPolicy Bypass -File tools/build.ps1 -Clean -VersionName 0.55.0 -VersionCode 91
 ```
 
 脚本直接调用 `aapt2 → javac → d8 → zipalign → apksigner`，产物在 `build/`。设备没有 adb 时，可用 `node tools/serve-apk.js` 起一个局域网下载页（端口 8000）。
