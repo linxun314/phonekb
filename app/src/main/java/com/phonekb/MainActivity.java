@@ -73,17 +73,28 @@ public class MainActivity extends Activity {
 
     @Override protected void onResume() {
         super.onResume();
+        remoteHandler.removeCallbacks(checkRemoteExit);
+        VolumeRemoteService.onChange=this::refreshRemote;
         if (requestingRemote) {
             requestingRemote=false;
-            VolumeRemoteService.arm(true);
+            if (VolumeRemoteService.available() || remotePermissionGranted())
+                VolumeRemoteService.arm(true);
         }
         refreshRemote();
     }
 
+    private final Handler remoteHandler=new Handler(Looper.getMainLooper());
+    private final Runnable checkRemoteExit=()->{
+        boolean interactive=getSystemService(android.os.PowerManager.class).isInteractive();
+        boolean locked=getSystemService(android.app.KeyguardManager.class).isKeyguardLocked();
+        android.util.Log.i("PhoneKB-Remote","stopped interactive="+interactive+" locked="+locked);
+        if (interactive && !locked) VolumeRemoteService.arm(false);
+    };
+
     @Override protected void onStop() {
-        if (isFinishing() || (!isChangingConfigurations()
-                && getSystemService(android.os.PowerManager.class).isInteractive()))
-            VolumeRemoteService.arm(false);
+        if (isFinishing()) VolumeRemoteService.arm(false);
+        else if (!isChangingConfigurations() && VolumeRemoteService.requested())
+            remoteHandler.postDelayed(checkRemoteExit,900);
         super.onStop();
     }
 
@@ -95,6 +106,16 @@ public class MainActivity extends Activity {
         remotePill.setContentDescription("息屏遥控"+(on?"已开启":"已关闭")+"，长按设置");
         remotePill.setTextColor(on?0xff483982:Glass.INK);
         remotePill.setBackground(Ui.roundedStroke(this,on?0xffd6d0ff:0x77ffffff,0xeeffffff,1,24));
+    }
+
+    private boolean remotePermissionGranted() {
+        String list=android.provider.Settings.Secure.getString(getContentResolver(),
+                android.provider.Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
+        if (list==null) return false;
+        android.content.ComponentName service=new android.content.ComponentName(this,VolumeRemoteService.class);
+        for (String item:list.split(":"))
+            if (service.equals(android.content.ComponentName.unflattenFromString(item))) return true;
+        return false;
     }
 
     private void toggleRemote() {
@@ -346,6 +367,7 @@ public class MainActivity extends Activity {
         if (twoHandView != null) twoHandView.cancelInput();
         if (hid != null) hid.releaseAllInputs();
         if (gamepadView != null) gamepadView.releaseAll();
+        VolumeRemoteService.onChange=null;
         super.onPause();
     }
 
@@ -391,7 +413,7 @@ public class MainActivity extends Activity {
         }
 
         footer = new TextView(this);
-        footer.setText("PhoneKB v0.58.0 · 蓝牙 HID · 平板 / 电脑 · 键盘 / 触控板 / 媒体 / 手柄");
+        footer.setText("PhoneKB v0.58.2 · 蓝牙 HID · 平板 / 电脑 · 键盘 / 触控板 / 媒体 / 手柄");
         footer.setTextColor(Ui.TEXT_DIM);
         footer.setTextSize(11);
         footer.setGravity(Gravity.CENTER);

@@ -861,6 +861,7 @@ public final class HidManager implements PadController.Output {
     private void post(int newState, String title, String detail) {
         Log.i(TAG, "state=" + newState + " | " + title + " | " + detail);
         state = newState;
+        main.post(VolumeRemoteService::connectionChanged);
         statusTitle = title;
         statusDetail = detail;
         error = newState == STATE_ERROR ? detail : "";
@@ -868,7 +869,19 @@ public final class HidManager implements PadController.Output {
         if (l != null) main.post(() -> l.onHidStatus(newState, title, detail));
     }
 
+    void remotePage(boolean wheel,int value) {
+        int id=wheel ? HidConstants.REPORT_MOUSE : HidConstants.REPORT_KEYBOARD;
+        byte[] payload=wheel ? new byte[]{0,0,0,(byte)value} : new byte[]{0,(byte)value};
+        boolean queued=send(id,payload,true);
+        if (!queued) Log.i("PhoneKB-Remote","page skipped: disconnected");
+        else if (!wheel) main.postDelayed(this::keyboardRelease,26);
+    }
+
     private boolean send(int reportId, byte[] data) {
+        return send(reportId,data,false);
+    }
+
+    private boolean send(int reportId, byte[] data, boolean remote) {
         BluetoothDevice d = host;
         BluetoothHidDevice h = hid;
         if (d == null || h == null || state != STATE_CONNECTED) {
@@ -889,6 +902,7 @@ public final class HidManager implements PadController.Output {
                 } catch (Exception e) {
                     Log.w(TAG, "sendReport failed", e);
                 }
+                if (remote) Log.i("PhoneKB-Remote","page sendReport="+ok);
                 if (!ok) dropCount++;
                 if (timingLog) {
                     Log.i("PhoneKB-HID", "sent id=" + reportId + " t=" + System.currentTimeMillis()
@@ -910,7 +924,7 @@ public final class HidManager implements PadController.Output {
             // mouse packet can lose a notch or overwrite a press with its release.
             if (buttonEdge || reportId == HidConstants.REPORT_MOUSE || reportId == HidConstants.REPORT_KEYBOARD || reportId == HidConstants.REPORT_CONSUMER) {
                 while (edgeReports.size() >= EDGE_QUEUE_MAX) edgeReports.pollFirst();
-                edgeReports.addLast(new EdgeReport(reportId, data));
+                edgeReports.addLast(new EdgeReport(reportId, data, remote));
             } else {
                 pendingReports.put(reportId, data);
             }
@@ -936,7 +950,9 @@ public final class HidManager implements PadController.Output {
         final int id;
         final byte[] data;
 
-        EdgeReport(int id, byte[] data) {
+        final boolean remote;
+        EdgeReport(int id, byte[] data, boolean remote) {
+            this.remote=remote;
             this.id = id;
             this.data = data;
         }
@@ -954,11 +970,13 @@ public final class HidManager implements PadController.Output {
         while (true) {
             int reportId;
             byte[] data;
+            boolean remote=false;
             synchronized (pendingLock) {
                 EdgeReport edge = edgeReports.pollFirst();
                 if (edge != null) {
                     reportId = edge.id;
                     data = edge.data;
+                    remote=edge.remote;
                 } else {
                     if (pendingReports.isEmpty()) {
                         flushQueued = false;
@@ -1012,6 +1030,7 @@ public final class HidManager implements PadController.Output {
                     sleepQuietly(3);
                 }
             }
+            if (remote) Log.i("PhoneKB-Remote","page sendReport="+ok);
             if (!ok) dropCount++;
             if (timingLog) {
                 Log.i("PhoneKB-HID", "sent id=" + reportId + " t=" + System.currentTimeMillis()
