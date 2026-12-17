@@ -99,7 +99,7 @@ public final class SensitivityDialog {
         box.addView(scaleRow);
 
         final LinearLayout[] presetRow = new LinearLayout[1];
-        presetRow[0] = segment(ctx, new String[]{"慢", "标准", "快"}, -1, which -> {
+        presetRow[0] = SettingsRows.POINTER.segment(ctx, new String[]{"慢", "标准", "快"}, -1, which -> {
             float v = which == 0 ? 0.6f : (which == 1 ? 1.0f : 1.6f);
             speedBar.setProgress(speedToProgress(v));
             PointerSettings.setSpeed(ctx, v);
@@ -111,19 +111,17 @@ public final class SensitivityDialog {
         presetLp.topMargin = dpi(ctx, land ? 6 : 10);
         box.addView(presetRow[0], presetLp);
 
-        final LinearLayout[] accelRow = new LinearLayout[1];
-        accelRow[0] = segment(ctx, new String[]{"加速度 开", "关"},
+        LinearLayout accelRow = SettingsRows.POINTER.segment(ctx, new String[]{"加速度 开", "关"},
                 PointerSettings.accel() ? 0 : 1, which -> {
                     PointerSettings.setAccel(ctx, which == 0);
-                    refreshAccel(accelRow[0], which);
                     if (onChanged != null) onChanged.run();
                 });
-        addRow(box, ctx, "加速度（快扫自动加速）", accelRow[0], land, land ? 8 : 14);
+        SettingsRows.POINTER.addRow(box, ctx, "加速度（快扫自动加速）", accelRow, land, land ? 8 : 14);
 
         LinearLayout wheelHead = new LinearLayout(ctx);
         wheelHead.setOrientation(LinearLayout.HORIZONTAL);
         wheelHead.setGravity(Gravity.CENTER_VERTICAL);
-        TextView wheelLabel = settingsLabel(ctx, "滚轮速度");
+        TextView wheelLabel = SettingsRows.POINTER.label(ctx, "滚轮速度");
         wheelHead.addView(wheelLabel, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         final TextView rowsValue = new TextView(ctx);
@@ -162,54 +160,44 @@ public final class SensitivityDialog {
         box.addView(rowsBar);
 
         // 触控板右侧 ↑ / ↓ 按住时的重复节奏：慢档一格一格挪，快档接近旧版本
-        final LinearLayout[] holdRow = new LinearLayout[1];
-        holdRow[0] = segment(ctx, new String[]{"慢", "中", "快"}, holdIndex(PointerSettings.scrollHoldMs()),
+        LinearLayout holdRow = SettingsRows.POINTER.segment(ctx, new String[]{"慢", "中", "快"}, holdIndex(PointerSettings.scrollHoldMs()),
                 which -> {
                     PointerSettings.setScrollHoldMs(ctx, which == 0 ? PointerSettings.SCROLL_HOLD_SLOW
                             : (which == 1 ? PointerSettings.SCROLL_HOLD_MID : PointerSettings.SCROLL_HOLD_FAST));
-                    styleSegments(holdRow[0], which);
                     if (onChanged != null) onChanged.run();
                 });
-        addRow(box, ctx, "上下键按住滚动（慢 = 一格一格挪）", holdRow[0], land, land ? 8 : 14);
+        SettingsRows.POINTER.addRow(box, ctx, "上下键按住滚动（慢 = 一格一格挪）", holdRow, land, land ? 8 : 14);
 
         // 滚轮条（v0.39.2）：手指按在右边箭头条上上下拖，就能像鼠标滚轮那样连续滚。
-        final LinearLayout[] stripRow = new LinearLayout[1];
-        stripRow[0] = segment(ctx, new String[]{"慢", "中", "快"}, stripIndex(PointerSettings.stripStepDp()),
+        LinearLayout stripRow = SettingsRows.POINTER.segment(ctx, new String[]{"慢", "中", "快"}, stripIndex(PointerSettings.stripStepDp()),
                 which -> {
                     PointerSettings.setStripStepDp(ctx, which == 0 ? PointerSettings.STRIP_STEP_SLOW
                             : (which == 1 ? PointerSettings.STRIP_STEP_MID : PointerSettings.STRIP_STEP_FAST));
-                    styleSegments(stripRow[0], which);
                     if (onChanged != null) onChanged.run();
                 });
-        addRow(box, ctx, "滚轮条灵敏度（手指拖多远滚一格）", stripRow[0], land, land ? 8 : 14);
+        SettingsRows.POINTER.addRow(box, ctx, "滚轮条灵敏度（手指拖多远滚一格）", stripRow, land, land ? 8 : 14);
 
-        final LinearLayout[] stripFlingRow = new LinearLayout[1];
-        stripFlingRow[0] = segment(ctx, new String[]{"关", "开"},
+        LinearLayout stripFlingRow = SettingsRows.POINTER.segment(ctx, new String[]{"关", "开"},
                 PointerSettings.stripFling() ? 1 : 0, which -> {
                     PointerSettings.setStripFling(ctx, which == 1);
-                    refreshStripFling(stripFlingRow[0], which);
                     if (onChanged != null) onChanged.run();
                 });
-        addRow(box, ctx, "滚轮条抬手惯性（甩一下再滑几格）", stripFlingRow[0], land, land ? 8 : 14);
+        SettingsRows.POINTER.addRow(box, ctx, "滚轮条抬手惯性（甩一下再滑几格）", stripFlingRow, land, land ? 8 : 14);
 
-        final LinearLayout[] stripSmoothRow = new LinearLayout[1];
-        stripSmoothRow[0] = segment(ctx, new String[]{"标准 10 ms", "更顺 8 ms"},
+        LinearLayout stripSmoothRow = SettingsRows.POINTER.segment(ctx, new String[]{"标准 10 ms", "更顺 8 ms"},
                 PointerSettings.stripSmoothMs() <= PointerSettings.STRIP_SMOOTH_FAST ? 1 : 0, which -> {
                     PointerSettings.setStripSmoothMs(ctx, which == 0
                             ? PointerSettings.STRIP_SMOOTH_STD : PointerSettings.STRIP_SMOOTH_FAST);
-                    styleSegments(stripSmoothRow[0], which);
                     if (onChanged != null) onChanged.run();
                 });
-        addRow(box, ctx, "滚轮条顺滑度（每发一格的间隔）", stripSmoothRow[0], land, land ? 8 : 14);
+        SettingsRows.POINTER.addRow(box, ctx, "滚轮条顺滑度（每发一格的间隔）", stripSmoothRow, land, land ? 8 : 14);
 
-        final LinearLayout[] stripHapticRow = new LinearLayout[1];
-        stripHapticRow[0] = segment(ctx, new String[]{"开", "关"},
+        LinearLayout stripHapticRow = SettingsRows.POINTER.segment(ctx, new String[]{"开", "关"},
                 PointerSettings.stripHaptic() ? 0 : 1, which -> {
                     PointerSettings.setStripHaptic(ctx, which == 0);
-                    styleSegments(stripHapticRow[0], which);
                     if (onChanged != null) onChanged.run();
                 });
-        addRow(box, ctx, "滚轮条震动（关掉更安静，有的机器关节省）", stripHapticRow[0], land, land ? 8 : 14);
+        SettingsRows.POINTER.addRow(box, ctx, "滚轮条震动（关掉更安静，有的机器关节省）", stripHapticRow, land, land ? 8 : 14);
 
         speedBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override
@@ -276,8 +264,6 @@ public final class SensitivityDialog {
         dialog.setContentView(outer);
 
         refreshSpeed(ctx, speedValue, hint, presetRow[0]);
-        refreshAccel(accelRow[0], PointerSettings.accel() ? 0 : 1);
-        refreshStripFling(stripFlingRow[0], PointerSettings.stripFling() ? 1 : 0);
 
         Window window = dialog.getWindow();
         if (window != null) {
@@ -302,7 +288,7 @@ public final class SensitivityDialog {
         if (presets != null) {
             int active = Math.abs(speed - 0.6f) < 0.06f ? 0
                     : (Math.abs(speed - 1.0f) < 0.06f ? 1 : (Math.abs(speed - 1.6f) < 0.06f ? 2 : -1));
-            styleSegments(presets, active);
+            SettingsRows.POINTER.select(presets, active);
         }
     }
 
@@ -322,86 +308,6 @@ public final class SensitivityDialog {
         int dFast = Math.abs(stepDp - PointerSettings.STRIP_STEP_FAST);
         if (dSlow <= dMid && dSlow <= dFast) return 0;
         return dMid <= dFast ? 1 : 2;
-    }
-
-    private static void refreshStripFling(LinearLayout row, int active) {
-        styleSegments(row, active);
-    }
-
-    private static void refreshAccel(LinearLayout row, int active) {
-        styleSegments(row, active);
-    }
-
-    private static void styleSegments(LinearLayout row, int active) {
-        for (int i = 0; i < row.getChildCount(); i++) {
-            TextView tv = (TextView) row.getChildAt(i);
-            boolean on = i == active;
-            tv.setTextColor(on ? Ui.TEXT : Ui.TEXT_DIM);
-            tv.setBackground(on ? Ui.rounded(row.getContext(), 0xFF3A60A8, 14)
-                    : Ui.rounded(row.getContext(), Ui.KEY, 14));
-            tv.setTypeface(null, on ? Typeface.BOLD : Typeface.NORMAL);
-        }
-    }
-
-    private interface Pick {
-        void onPick(int which);
-    }
-
-    private static LinearLayout segment(Context ctx, String[] labels, int active, Pick pick) {
-        LinearLayout row = new LinearLayout(ctx);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        for (int i = 0; i < labels.length; i++) {
-            final int which = i;
-            TextView tv = new TextView(ctx);
-            tv.setText(labels[i]);
-            tv.setTextSize(12);
-            tv.setGravity(Gravity.CENTER);
-            tv.setPadding(dpi(ctx, 16), dpi(ctx, 6), dpi(ctx, 16), dpi(ctx, 6));
-            boolean on = i == active;
-            tv.setTextColor(on ? Ui.TEXT : Ui.TEXT_DIM);
-            tv.setBackground(on ? Ui.rounded(ctx, 0xFF3A60A8, 14) : Ui.rounded(ctx, Ui.KEY, 14));
-            tv.setTypeface(null, on ? Typeface.BOLD : Typeface.NORMAL);
-            tv.setOnClickListener(v -> pick.onPick(which));
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            if (i > 0) lp.leftMargin = dpi(ctx, 6);
-            row.addView(tv, lp);
-        }
-        return row;
-    }
-
-    private static void addRow(LinearLayout box, Context ctx, String label, LinearLayout seg,
-                               boolean land, int topDp) {
-        if (land) {
-            LinearLayout row = new LinearLayout(ctx);
-            row.setOrientation(LinearLayout.HORIZONTAL);
-            row.setGravity(Gravity.CENTER_VERTICAL);
-            row.addView(settingsLabel(ctx, label), new LinearLayout.LayoutParams(0,
-                    ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-            row.addView(seg);
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            lp.topMargin = dpi(ctx, topDp);
-            box.addView(row, lp);
-            return;
-        }
-        LinearLayout.LayoutParams labelLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        labelLp.topMargin = dpi(ctx, topDp);
-        box.addView(settingsLabel(ctx, label), labelLp);
-        LinearLayout.LayoutParams segLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        segLp.gravity = Gravity.END;
-        segLp.topMargin = dpi(ctx, 6);
-        box.addView(seg, segLp);
-    }
-
-    private static TextView settingsLabel(Context ctx, String text) {
-        TextView tv = new TextView(ctx);
-        tv.setText(text);
-        tv.setTextColor(Ui.TEXT);
-        tv.setTextSize(12);
-        return tv;
     }
 
     private static TextView scaleLabel(Context ctx, String text) {

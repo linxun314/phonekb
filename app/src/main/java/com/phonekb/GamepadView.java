@@ -120,7 +120,6 @@ public final class GamepadView extends View {
     private final Paint labelPaint;
     private final Paint smallPaint;
     private final Paint chipPaint;
-    private final Paint discStroke;
     private final Paint edgePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
 
     private final Btn up = new Btn(HidConstants.GP_UP, KIND_DPAD, "", Ui.KEY, Ui.TEXT);
@@ -253,16 +252,12 @@ public final class GamepadView extends View {
     private float faceCy;
     private float faceRingR;
 
-    // ---- v0.24: full-body controller skin, analog sticks and the free layout editor
-    private int layoutMode;
     /** v0.43.0：十字功能键开关（默认开）。 */
     private boolean crossOn = true;
-    /** v0.44.0：当前是否走 Xbox 机身布局（仅横屏）。 */
-    private boolean xboxActive;
-    private final Path bodyPath = new Path();
     private android.graphics.CornerPathEffect crossCorner;
     private float crossCornerSize;
     private final Path crossPath = new Path();
+    private final float[] scrollRadii = new float[8];
     private final Path arrowPath = new Path();
     private float crossCx, crossCy, crossArm, crossThick;
     private final XboxLayout xbox = new XboxLayout();
@@ -326,7 +321,6 @@ public final class GamepadView extends View {
         crossOn = prefs.getBoolean("gp_cross", true);
         stickAxisMode = prefs.getInt("gp_rstick_axis", 0) == 1 ? 1 : 0;
         if (hid != null) hid.setStickAxisRz(stickAxisMode == 1);
-        layoutMode = LAYOUT_XBOX;
         prefs.edit().putInt("gp_layout", LAYOUT_XBOX).remove("gp_big").apply();
         vibrator = (android.os.Vibrator) c.getSystemService(Context.VIBRATOR_SERVICE);
         labelPaint = Ui.text(c, 20, Ui.TEXT);
@@ -335,10 +329,6 @@ public final class GamepadView extends View {
         iconPaint.setStyle(Paint.Style.STROKE);
         iconPaint.setStrokeCap(Paint.Cap.ROUND);
         iconPaint.setStrokeJoin(Paint.Join.ROUND);
-        discStroke = new Paint(Paint.ANTI_ALIAS_FLAG);
-        discStroke.setStyle(Paint.Style.STROKE);
-        discStroke.setColor(blend(Ui.KEY, Ui.TEXT, 0.10f));
-        discStroke.setStrokeWidth(dp(1.2f));
         edgePaint.setStyle(Paint.Style.STROKE);
         edgePaint.setStrokeWidth(dp(1.2f));
         GamepadMap.init(c);
@@ -404,11 +394,6 @@ public final class GamepadView extends View {
 
     private static int clampTouchMode(int mode) {
         return mode == TOUCH_FULL ? TOUCH_FULL : (mode == TOUCH_OFF ? TOUCH_OFF : TOUCH_PANEL);
-    }
-
-    private static String touchModeLabel(int mode) {
-        if (mode == TOUCH_OFF) return "关";
-        return mode == TOUCH_FULL ? "全屏" : "中间";
     }
 
     // ------------------------------------------------------------- public API
@@ -596,7 +581,6 @@ public final class GamepadView extends View {
         float h = getHeight();
         if (w <= 0f || h <= 0f) return;
         landscapeLayout = w > h;
-        xboxActive = true;
         float unit = getResources().getDisplayMetrics().density;
         layoutXbox(w,h,unit);
         touchRect.set(crossOn ? cRight.rect.right + 1 : w * .30f,
@@ -618,18 +602,8 @@ public final class GamepadView extends View {
         panelRight = Math.min(panelRight, w - dp(8));
         panelRight = Math.max(panelRight, dp(8) + pw);
         float panelLeft = panelRight - pw;
-        // Landscape: the pad sits right under the shoulder row (L1/SELECT/START/R1) and runs almost to
-        // the bottom edge, which is what makes it feel like a real controller panel. Only when the user
-        // drags it so far right that it would swallow its own toggle chip do we start below the chip.
-        // Landscape: the pad is a full-height column on the right (level with the shoulder row and
-        // running down to the bottom edge), which is what makes it read as a controller panel. The
-        // ABXY cluster stays visible to its right, the d-pad to its left.
-        float panelTop = landscapeLayout ? dp(0) : (h - dp(66) - ph);
-        panelTop = Math.max(dp(0), Math.min(panelTop, h - dp(6) - ph));
-        if (xboxActive) {
-            panelTop = chipRect.bottom + dp(4);
-            ph = Math.min(ph, h - panelTop - dp(6));
-        }
+        float panelTop = chipRect.bottom + dp(4);
+        ph = Math.min(ph, h - panelTop - dp(6));
         tpPanelRect.set(panelLeft, panelTop, panelRight, panelTop + ph);
         tpHandleRect.set(panelLeft + dp(10), panelTop + dp(10),
                 panelLeft + dp(32), panelTop + dp(32));
@@ -865,18 +839,6 @@ public final class GamepadView extends View {
         return ev;
     }
 
-    /** 全屏下抬手：点角标 = 退出；点空白（没有落到任何按键/摇杆）也退出。 */
-    private boolean handleFullscreenUp(MotionEvent e) {
-        if (!fullscreen) return false;
-        if (exitChipPressed) {
-            exitChipPressed = false;
-            invalidate();
-            setFullscreen(false);
-            return true;
-        }
-        return false;
-    }
-
     private void releaseBtn(Btn btn) {
         btn.releasePending = false;
         if (countPointers(btn) > 0 || !btn.pressed) return;
@@ -924,16 +886,16 @@ public final class GamepadView extends View {
         iconPaint.setStrokeWidth(dp(1.6f));
         float gx = tpHandleRect.centerX();
         float gy = tpHandleRect.centerY();
-        Path arrow = new Path();
-        arrow.moveTo(gx - dp(6), gy);
-        arrow.lineTo(gx - dp(2.5f), gy - dp(3));
-        arrow.moveTo(gx - dp(6), gy);
-        arrow.lineTo(gx - dp(2.5f), gy + dp(3));
-        arrow.moveTo(gx + dp(6), gy);
-        arrow.lineTo(gx + dp(2.5f), gy - dp(3));
-        arrow.moveTo(gx + dp(6), gy);
-        arrow.lineTo(gx + dp(2.5f), gy + dp(3));
-        canvas.drawPath(arrow, iconPaint);
+        arrowPath.rewind();
+        arrowPath.moveTo(gx - dp(6), gy);
+        arrowPath.lineTo(gx - dp(2.5f), gy - dp(3));
+        arrowPath.moveTo(gx - dp(6), gy);
+        arrowPath.lineTo(gx - dp(2.5f), gy + dp(3));
+        arrowPath.moveTo(gx + dp(6), gy);
+        arrowPath.lineTo(gx + dp(2.5f), gy - dp(3));
+        arrowPath.moveTo(gx + dp(6), gy);
+        arrowPath.lineTo(gx + dp(2.5f), gy + dp(3));
+        canvas.drawPath(arrowPath, iconPaint);
 
         smallPaint.setTextAlign(Paint.Align.LEFT);
         smallPaint.setTextSize(dp(11f));
@@ -960,32 +922,33 @@ public final class GamepadView extends View {
             // Upper half = scroll up, lower half = scroll down; hold repeats. The pressed half lights
             // up so it is obvious these chevrons are keys and not decoration.
             if (tpScrollPressed != 0) {
-                float[] radii;
+                float[] radii = scrollRadii;
+                int start = tpScrollPressed > 0 ? 0 : 4;
+                java.util.Arrays.fill(radii, 0f);
+                java.util.Arrays.fill(radii, start, start + 4, dp(12));
                 if (tpScrollPressed > 0) {
-                    radii = new float[]{dp(12), dp(12), dp(12), dp(12), 0, 0, 0, 0};
                     scratch.set(tpScrollRect.left, tpScrollRect.top, tpScrollRect.right, midY);
                 } else {
-                    radii = new float[]{0, 0, 0, 0, dp(12), dp(12), dp(12), dp(12)};
                     scratch.set(tpScrollRect.left, midY, tpScrollRect.right, tpScrollRect.bottom);
                 }
                 fillPaint.setColor(blend(Ui.SURFACE_2, Ui.ACCENT, 0.35f));
-                Path lit = new Path();
-                lit.addRoundRect(scratch, radii, Path.Direction.CW);
-                canvas.drawPath(lit, fillPaint);
+                arrowPath.rewind();
+                arrowPath.addRoundRect(scratch, radii, Path.Direction.CW);
+                canvas.drawPath(arrowPath, fillPaint);
             }
             iconPaint.setStrokeWidth(dp(2f));
             iconPaint.setColor(tpScrollPressed > 0 ? Ui.ACCENT : Ui.TEXT_DIM);
-            Path chev = new Path();
-            chev.moveTo(cx - dp(7), upY + dp(4));
-            chev.lineTo(cx, upY);
-            chev.lineTo(cx + dp(7), upY + dp(4));
-            canvas.drawPath(chev, iconPaint);
+            arrowPath.rewind();
+            arrowPath.moveTo(cx - dp(7), upY + dp(4));
+            arrowPath.lineTo(cx, upY);
+            arrowPath.lineTo(cx + dp(7), upY + dp(4));
+            canvas.drawPath(arrowPath, iconPaint);
             iconPaint.setColor(tpScrollPressed < 0 ? Ui.ACCENT : Ui.TEXT_DIM);
-            Path chev2 = new Path();
-            chev2.moveTo(cx - dp(7), downY - dp(4));
-            chev2.lineTo(cx, downY);
-            chev2.lineTo(cx + dp(7), downY - dp(4));
-            canvas.drawPath(chev2, iconPaint);
+            arrowPath.rewind();
+            arrowPath.moveTo(cx - dp(7), downY - dp(4));
+            arrowPath.lineTo(cx, downY);
+            arrowPath.lineTo(cx + dp(7), downY - dp(4));
+            canvas.drawPath(arrowPath, iconPaint);
         }
 
         // back / home / recents stacked vertically in the bottom-right corner
@@ -1325,24 +1288,15 @@ public final class GamepadView extends View {
     }
 
     private Btn hit(float x, float y) {
-        // Slightly enlarged hit zones: a fast tap often lands a few dp off the drawn key, and
-        // making the user aim exactly costs more perceived responsiveness than the rare mis-hit.
-        final float slop = xboxActive ? 0 : dp(6f);
         for (Btn btn : all) {
             if (btn.rect.isEmpty()) continue;
-            if (xboxActive && btn.kind != KIND_FACE) {
-                if (btn.rect.contains(x,y)) return btn;
+            if (btn.kind != KIND_FACE) {
+                if (btn.rect.contains(x, y)) return btn;
                 continue;
             }
-            if (btn.kind == KIND_FACE) {
-                float dx = x - btn.rect.centerX();
-                float dy = y - btn.rect.centerY();
-                float limit = xboxActive ? btn.radius : btn.radius * 1.06f + slop;
-                if (dx * dx + dy * dy <= limit * limit) return btn;
-            } else if (x >= btn.rect.left - slop && x <= btn.rect.right + slop
-                    && y >= btn.rect.top - slop && y <= btn.rect.bottom + slop) {
-                return btn;
-            }
+            float dx = x - btn.rect.centerX();
+            float dy = y - btn.rect.centerY();
+            if (dx * dx + dy * dy <= btn.radius * btn.radius) return btn;
         }
         return null;
     }
@@ -1462,17 +1416,15 @@ public final class GamepadView extends View {
                 }
                 return true;
             }
-            if (xboxActive) {
-                if (stickLPointer == -1 && (stickLZone.contains(x, y) || stickLRect.contains(x, y))) {
-                    stickLPointer = e.getPointerId(index);
-                    updateStick(true, x, y);
-                    return true;
-                }
-                if (stickRPointer == -1 && (stickRZone.contains(x, y) || stickRRect.contains(x, y))) {
-                    stickRPointer = e.getPointerId(index);
-                    updateStick(false, x, y);
-                    return true;
-                }
+            if (stickLPointer == -1 && (stickLZone.contains(x, y) || stickLRect.contains(x, y))) {
+                stickLPointer = e.getPointerId(index);
+                updateStick(true, x, y);
+                return true;
+            }
+            if (stickRPointer == -1 && (stickRZone.contains(x, y) || stickRRect.contains(x, y))) {
+                stickRPointer = e.getPointerId(index);
+                updateStick(false, x, y);
+                return true;
             }
             // Nothing else grabbed this finger: it belongs to the touch pad.
             if (tpMode == TP_PAD) {
@@ -1707,8 +1659,7 @@ public final class GamepadView extends View {
     private boolean inTouchArea(float x, float y) {
         // The sticks own their whole grab circle; falling through to the touch pad here is what made
         // a slightly-off thumb move the pointer instead of the right stick.
-        if ((xboxActive)
-                && (stickLZone.contains(x, y) || stickRZone.contains(x, y))) {
+        if (stickLZone.contains(x, y) || stickRZone.contains(x, y)) {
             return false;
         }
         if (touchMode == TOUCH_PANEL) return touchRect.contains(x, y);
@@ -1972,10 +1923,10 @@ public final class GamepadView extends View {
         sub.setPadding(0, dpi(5), 0, dpi(10));
 
         // Slot row: 配置 1 / 2 / 3
-        TextView slotLabel = settingsLabel(ctx, "当前配置（三套可以给不同游戏用）");
+        TextView slotLabel = SettingsRows.GAMEPAD.label(ctx, "当前配置（三套可以给不同游戏用）");
         slotLabel.setPadding(0, dpi(2), 0, dpi(6));
         root.addView(slotLabel);
-        LinearLayout slotRow = segment(ctx, new String[]{"配置 1", "配置 2", "配置 3"},
+        LinearLayout slotRow = SettingsRows.GAMEPAD.segment(ctx, new String[]{"配置 1", "配置 2", "配置 3"},
                 GamepadMap.slot(), which -> {
                     GamepadMap.setSlot(ctx, which);
                     onMappingChanged();
@@ -1985,10 +1936,10 @@ public final class GamepadView extends View {
         root.addView(slotRow);
 
         // Face layout row: Xbox / PS / Switch
-        TextView faceTitle = settingsLabel(ctx, "面键布局");
+        TextView faceTitle = SettingsRows.GAMEPAD.label(ctx, "面键布局");
         faceTitle.setPadding(0, dpi(12), 0, dpi(6));
         root.addView(faceTitle);
-        LinearLayout faceRow = segment(ctx, GamepadMap.FACE_NAMES, GamepadMap.faceLayout(), which -> {
+        LinearLayout faceRow = SettingsRows.GAMEPAD.segment(ctx, GamepadMap.FACE_NAMES, GamepadMap.faceLayout(), which -> {
             GamepadMap.setFaceLayout(ctx, which);
             onMappingChanged();
             dialog.dismiss();
@@ -2309,11 +2260,11 @@ public final class GamepadView extends View {
         box.addView(mapEntry);
 
         final boolean[] crossHolder = {crossOn};
-        LinearLayout crossRow = segment(ctx, new String[]{"关", "开"}, crossOn ? 1 : 0, which -> {
+        LinearLayout crossRow = SettingsRows.GAMEPAD.segment(ctx, new String[]{"关", "开"}, crossOn ? 1 : 0, which -> {
             crossHolder[0] = which == 1;
             setCrossOn(crossHolder[0]);
         });
-        addOption(box, ctx, "十字功能键（额外 4 个可编程键，默认发方向键）", crossRow, land, land ? 8 : 14);
+        SettingsRows.GAMEPAD.addRow(box, ctx, "十字功能键（额外 4 个可编程键，默认发方向键）", crossRow, land, land ? 8 : 14);
 
         TextView fsEntry = new TextView(ctx);
         fsEntry.setText("进入全屏手柄 · 点顶部中央 ⋯ 退出");
@@ -2328,67 +2279,67 @@ public final class GamepadView extends View {
 
 
         final boolean[] stickHatHolder = {padStickHatCompat};
-        LinearLayout stickHatRow = segment(ctx, new String[]{"关", "开"}, padStickHatCompat ? 1 : 0, which -> {
+        LinearLayout stickHatRow = SettingsRows.GAMEPAD.segment(ctx, new String[]{"关", "开"}, padStickHatCompat ? 1 : 0, which -> {
             stickHatHolder[0] = which == 1;
             setPadStickHatCompat(stickHatHolder[0]);
         });
-        addOption(box, ctx, "摇杆同时发方向键", stickHatRow, land, land ? 7 : 12);
+        SettingsRows.GAMEPAD.addRow(box, ctx, "摇杆同时发方向键", stickHatRow, land, land ? 7 : 12);
 
         LinearLayout.LayoutParams padLp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         padLp.topMargin = land ? dpi(9) : dpi(14);
-        box.addView(settingsLabel(ctx, "双摇杆与十字键大小"), padLp);
+        box.addView(SettingsRows.GAMEPAD.label(ctx, "双摇杆与十字键大小"), padLp);
         box.addView(sliderRow(ctx, padScale, this::setPadScale));
 
         LinearLayout.LayoutParams btnLp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         btnLp.topMargin = land ? dpi(7) : dpi(12);
-        box.addView(settingsLabel(ctx, "按键大小（ABXY / 肩键 / 菜单键）"), btnLp);
+        box.addView(SettingsRows.GAMEPAD.label(ctx, "按键大小（ABXY / 肩键 / 菜单键）"), btnLp);
         box.addView(sliderRow(ctx, btnScale, this::setBtnScale));
 
         final boolean[] compatHolder = {hatCompat};
-        LinearLayout compatRow = segment(ctx, new String[]{"正常", "修正一格"}, hatCompat ? 1 : 0, which -> {
+        LinearLayout compatRow = SettingsRows.GAMEPAD.segment(ctx, new String[]{"正常", "修正一格"}, hatCompat ? 1 : 0, which -> {
             compatHolder[0] = which == 1;
             setHatCompat(compatHolder[0]);
         });
-        addOption(box, ctx, "方向键方向", compatRow, land, land ? 7 : 14);
+        SettingsRows.GAMEPAD.addRow(box, ctx, "方向键方向", compatRow, land, land ? 7 : 14);
 
         final int[] touchHolder = {touchMode};
         int touchIndex = touchMode == TOUCH_OFF ? 0 : (touchMode == TOUCH_FULL ? 2 : 1);
-        LinearLayout touchRow = segment(ctx, new String[]{"关", "中间", "全屏"}, touchIndex, which -> {
+        LinearLayout touchRow = SettingsRows.GAMEPAD.segment(ctx, new String[]{"关", "中间", "全屏"}, touchIndex, which -> {
             touchHolder[0] = which == 0 ? TOUCH_OFF : (which == 2 ? TOUCH_FULL : TOUCH_PANEL);
             setTouchMode(touchHolder[0]);
         });
-        addOption(box, ctx, "手柄页触控板", touchRow, land, land ? 7 : 14);
+        SettingsRows.GAMEPAD.addRow(box, ctx, "手柄页触控板", touchRow, land, land ? 7 : 14);
 
         final boolean[] hapticHolder = {haptics};
-        LinearLayout hapticRow = segment(ctx, new String[]{"开", "关"}, haptics ? 0 : 1, which -> {
+        LinearLayout hapticRow = SettingsRows.GAMEPAD.segment(ctx, new String[]{"开", "关"}, haptics ? 0 : 1, which -> {
             hapticHolder[0] = which == 0;
             setHaptics(hapticHolder[0]);
             if (hapticHolder[0]) buzz(12);
         });
-        addOption(box, ctx, "震动反馈", hapticRow, land, land ? 7 : 12);
+        SettingsRows.GAMEPAD.addRow(box, ctx, "震动反馈", hapticRow, land, land ? 7 : 12);
 
         final boolean[] fastHolder = {fastMode};
-        LinearLayout fastRow = segment(ctx, new String[]{"关", "开"}, fastMode ? 1 : 0, which -> {
+        LinearLayout fastRow = SettingsRows.GAMEPAD.segment(ctx, new String[]{"关", "开"}, fastMode ? 1 : 0, which -> {
             fastHolder[0] = which == 1;
             setFastMode(fastHolder[0]);
         });
-        addOption(box, ctx, "极速模式（关震动 / 少重绘）", fastRow, land, land ? 7 : 12);
+        SettingsRows.GAMEPAD.addRow(box, ctx, "极速模式（关震动 / 少重绘）", fastRow, land, land ? 7 : 12);
 
         final boolean[] moveHolder = {touchMoveOnly};
-        LinearLayout moveRow = segment(ctx, new String[]{"完整", "只移动"}, touchMoveOnly ? 1 : 0, which -> {
+        LinearLayout moveRow = SettingsRows.GAMEPAD.segment(ctx, new String[]{"完整", "只移动"}, touchMoveOnly ? 1 : 0, which -> {
             moveHolder[0] = which == 1;
             setTouchMoveOnly(moveHolder[0]);
         });
-        addOption(box, ctx, "触控点击", moveRow, land, land ? 7 : 12);
+        SettingsRows.GAMEPAD.addRow(box, ctx, "触控点击", moveRow, land, land ? 7 : 12);
 
         final int[] axisHolder = {stickAxisMode};
-        LinearLayout axisRow = segment(ctx, new String[]{"RX/RY", "Z/RZ"}, stickAxisMode, which -> {
+        LinearLayout axisRow = SettingsRows.GAMEPAD.segment(ctx, new String[]{"RX/RY", "Z/RZ"}, stickAxisMode, which -> {
             axisHolder[0] = which;
             setStickAxisMode(axisHolder[0]);
         });
-        addOption(box, ctx, "右摇杆轴向（Z/RZ 需重新配对）", axisRow, land, land ? 7 : 12);
+        SettingsRows.GAMEPAD.addRow(box, ctx, "右摇杆轴向（Z/RZ 需重新配对）", axisRow, land, land ? 7 : 12);
 
         TextView hint = new TextView(ctx);
         hint.setText("左摇杆可同时发送方向键。右摇杆默认 RX/RY，如需改用 Z/RZ，请在对方设备忘记手机后重新配对。");
@@ -2495,37 +2446,6 @@ public final class GamepadView extends View {
         return SCALE_MIN + (SCALE_MAX - SCALE_MIN) * (progress / (float) SCALE_STEPS);
     }
 
-    /**
-     * Adds one labelled option group: stacked (label above, buttons right aligned) in portrait, and
-     * on a single line in landscape where vertical room is scarce.
-     */
-    private void addOption(LinearLayout box, Context ctx, String label, LinearLayout seg,
-                           boolean land, int topMarginDp) {
-        if (land) {
-            LinearLayout row = new LinearLayout(ctx);
-            row.setOrientation(LinearLayout.HORIZONTAL);
-            row.setGravity(Gravity.CENTER_VERTICAL);
-            row.addView(settingsLabel(ctx, label), new LinearLayout.LayoutParams(
-                    0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-            row.addView(seg, new LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-            lp.topMargin = dpi(topMarginDp);
-            box.addView(row, lp);
-            return;
-        }
-        LinearLayout.LayoutParams labelLp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        labelLp.topMargin = dpi(topMarginDp);
-        box.addView(settingsLabel(ctx, label), labelLp);
-        LinearLayout.LayoutParams segLp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        segLp.gravity = Gravity.END;
-        segLp.topMargin = dpi(6);
-        box.addView(seg, segLp);
-    }
-
     private LinearLayout sliderRow(Context ctx, float value, ScalePick pick) {
         LinearLayout row = new LinearLayout(ctx);
         row.setOrientation(LinearLayout.HORIZONTAL);
@@ -2570,59 +2490,4 @@ public final class GamepadView extends View {
         return row;
     }
 
-    /**
-     * Small line under a size slider that reports the percentage which really fits the screen - the
-     * slider alone used to promise 200% while the layout silently capped at about 137%.
-     */
-    private TextView realPercentLabel(Context ctx, boolean pad) {
-        TextView tv = new TextView(ctx);
-        int[] holder = pad ? new int[]{realPadPercent} : new int[]{realBtnPercent};
-        tv.setText("本屏实际 " + holder[0] + "%");
-        tv.setTextColor(holder[0] < 95 ? Ui.WARN : Ui.TEXT_DIM);
-        tv.setTextSize(10);
-        return tv;
-    }
-
-    private TextView settingsLabel(Context ctx, String text) {
-        TextView tv = new TextView(ctx);
-        tv.setText(text);
-        tv.setTextColor(Ui.TEXT_DIM);
-        tv.setTextSize(12);
-        return tv;
-    }
-
-    private interface Pick {
-        void onPick(int index);
-    }
-
-    private LinearLayout segment(Context ctx, String[] labels, int selected, Pick pick) {
-        LinearLayout row = new LinearLayout(ctx);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setBackground(Ui.rounded(ctx, Ui.SURFACE_2, 14));
-        row.setPadding(dpi(3), dpi(3), dpi(3), dpi(3));
-        TextView[] views = new TextView[labels.length];
-        final int[] current = {selected};
-        for (int i = 0; i < labels.length; i++) {
-            final int index = i;
-            TextView tv = new TextView(ctx);
-            tv.setText(labels[i]);
-            tv.setTextSize(13);
-            tv.setGravity(Gravity.CENTER);
-            tv.setPadding(dpi(14), dpi(6), dpi(14), dpi(6));
-            tv.setOnClickListener(v -> {
-                current[0] = index;
-                for (int k = 0; k < views.length; k++) styleSegment(ctx, views[k], k == index);
-                pick.onPick(index);
-            });
-            views[i] = tv;
-            row.addView(tv);
-        }
-        for (int k = 0; k < views.length; k++) styleSegment(ctx, views[k], k == selected);
-        return row;
-    }
-
-    private void styleSegment(Context ctx, TextView tv, boolean selected) {
-        tv.setTextColor(selected ? Ui.ACCENT : Ui.TEXT_DIM);
-        tv.setBackground(selected ? Ui.rounded(ctx, Ui.KEY_PRESSED, 12) : null);
-    }
 }

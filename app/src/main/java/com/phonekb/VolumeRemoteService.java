@@ -79,6 +79,7 @@ public final class VolumeRemoteService extends AccessibilityService {
 
     private void releaseRoute() {
         cancelVideo();
+        video.heartbeat(false,0);
         main.removeCallbacks(monitor);
         keys.reset();
         if (session==null) return;
@@ -95,6 +96,12 @@ public final class VolumeRemoteService extends AccessibilityService {
                     && !getSystemService(PowerManager.class).isInteractive())
                 main.postDelayed(monitor,1000);
             return;
+        }
+        byte[] idle=video.heartbeat(options.getInt("mode",0)==VideoScroll.MODE,
+                SystemClock.elapsedRealtime());
+        if (idle!=null) {
+            boolean queued=HidManager.get(this).sendVideoReport(idle);
+            Log.i("PhoneKB-Remote","video heartbeat queued="+queued);
         }
         if (session==null) {
             lastDirection=0;

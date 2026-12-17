@@ -7,6 +7,19 @@ final class VideoScroll {
     private int delay;
     int delayMs() { return delay; }
     private long nextAllowed;
+    private long nextHeartbeat;
+
+    // Called by the existing route monitor. Never replay missed ticks after sleep.
+    byte[] heartbeat(boolean eligible,long now) {
+        if (!eligible) {
+            nextHeartbeat=0;
+            return null;
+        }
+        if (nextHeartbeat==0) nextHeartbeat=now+5000;
+        if (now<nextHeartbeat || pending()) return null;
+        nextHeartbeat=now+5000;
+        return new byte[4];
+    }
 
     boolean begin(boolean up,int strength,long now) {
         if (now<nextAllowed || remaining!=0) return false;

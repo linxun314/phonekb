@@ -428,7 +428,7 @@ public class MainActivity extends Activity {
         }
 
         footer = new TextView(this);
-        footer.setText("PhoneKB v0.59.2 · 蓝牙 HID · 平板 / 电脑 · 键盘 / 触控板 / 媒体 / 手柄");
+        footer.setText("PhoneKB v0.59.5 · 蓝牙 HID · 平板 / 电脑 · 键盘 / 触控板 / 媒体 / 手柄");
         footer.setTextColor(Ui.TEXT_DIM);
         footer.setTextSize(11);
         footer.setGravity(Gravity.CENTER);
@@ -1125,14 +1125,6 @@ public class MainActivity extends Activity {
         }
     }
 
-    private void toggleOneHand() {
-        oneHandMode = !oneHandMode;
-        thumbMode = false;
-        prefs.edit().putBoolean("one_hand", oneHandMode).apply();
-        applyModeVisibility();
-        refreshChrome();
-    }
-
     private void toggleHand() {
         rightHanded = !rightHanded;
         prefs.edit().putBoolean("right_handed", rightHanded).apply();
@@ -1376,11 +1368,6 @@ public class MainActivity extends Activity {
                 })
                 .setNegativeButton("取消", null)
                 .show();
-    }
-
-    /** Choice callback for the compact segmented rows inside 「更多设置」. */
-    private interface Choice {
-        void onPick(int index);
     }
 
     private void showMoreSettingsDialog() {
@@ -1886,47 +1873,11 @@ public class MainActivity extends Activity {
         box.addView(label, lp);
     }
 
-    private void addSettingsChoice(LinearLayout box, String[] options, int selected, Choice action) {
-        LinearLayout row = new LinearLayout(this);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        final TextView[] buttons = new TextView[options.length];
-        for (int i = 0; i < options.length; i++) {
-            TextView button = new TextView(this);
-            button.setText(options[i]);
-            button.setGravity(Gravity.CENTER);
-            button.setTextSize(12);
-            button.setSingleLine(true);
-            Ui.autoSize(button, 12, 9);
-            styleSettingsChoice(button, i == selected);
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0,
-                    Ui.dpi(this, 38), 1f);
-            lp.rightMargin = i == options.length - 1 ? 0 : Ui.dpi(this, 6);
-            row.addView(button, lp);
-            buttons[i] = button;
-        }
-        row.setPadding(0, 0, 0, Ui.dpi(this, 2));
-        box.addView(row, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
-        for (int i = 0; i < buttons.length; i++) {
-            final int index = i;
-            buttons[i].setOnClickListener(v -> {
-                for (int j = 0; j < buttons.length; j++) {
-                    styleSettingsChoice(buttons[j], j == index);
-                }
-                action.onPick(index);
-            });
-        }
-    }
-
-    private void styleSettingsChoice(TextView button, boolean selected) {
-        android.graphics.drawable.GradientDrawable shape = new android.graphics.drawable.GradientDrawable();
-        shape.setCornerRadius(Ui.dp(this, 10));
-        shape.setColor(Ui.SURFACE_2);
-        if (selected) {
-            shape.setStroke(Ui.dpi(this, 1), Ui.ACCENT);
-        }
-        button.setBackground(shape);
-        button.setTextColor(selected ? Ui.ACCENT : Ui.TEXT);
+    private void addSettingsChoice(LinearLayout box, String[] options, int selected,
+                                   java.util.function.IntConsumer action) {
+        box.addView(SettingsRows.MORE.segment(this, options, selected, action),
+                new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT));
     }
 
     /** Prints the pointer p50/p95 measured on the phone side (last 128 moves). */
@@ -1958,62 +1909,6 @@ public class MainActivity extends Activity {
                 .setNegativeButton("先体验", null).show();
     }
 
-    /**
-     * Debug: walk every gamepad control one at a time (`--ei gpsweep 1`) so the host's
-     * 「游戏控制器 → 属性 → 测试」 page can be checked key by key. Each step is toasted and logged.
-     */
-    /**
-     * Debug: drive the pointer at 240 Hz for a few seconds (`--ei mousetest 1`) so the report
-     * cadence can be measured on the host side without touching the screen.
-     */
-    private void startMouseStress(int durationMs) {
-        final android.os.Handler handler = new android.os.Handler(android.os.Looper.getMainLooper());
-        final long end = android.os.SystemClock.uptimeMillis() + durationMs;
-        handler.postDelayed(new Runnable() {
-            int tick;
-
-            @Override
-            public void run() {
-                if (hid == null || android.os.SystemClock.uptimeMillis() > end) {
-                    toast("指针压力测试结束");
-                    return;
-                }
-                tick++;
-                int dx = (tick % 20 < 10) ? 3 : -3;
-                hid.mouseMove(dx, 0);
-                handler.postDelayed(this, 4);
-            }
-        }, 800);
-    }
-
-    private void startGamepadSweep() {
-        final int[] masks = {HidConstants.GP_A, HidConstants.GP_B, HidConstants.GP_X, HidConstants.GP_Y,
-                HidConstants.GP_L1, HidConstants.GP_R1, HidConstants.GP_L2, HidConstants.GP_R2,
-                HidConstants.GP_SELECT, HidConstants.GP_START,
-                0, 0, 0, 0, 0, 0, 0, 0};
-        final int[] hats = {15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 0, 1, 2, 3, 4, 5, 6, 7};
-        final String[] names = {"A", "B", "X", "Y", "L1", "R1", "LT", "RT", "SELECT", "START",
-                "方向 上", "方向 右上", "方向 右", "方向 右下", "方向 下", "方向 左下", "方向 左", "方向 左上"};
-        final android.os.Handler handler = new android.os.Handler(android.os.Looper.getMainLooper());
-        handler.postDelayed(new Runnable() {
-            int step = -1;
-
-            @Override
-            public void run() {
-                step++;
-                if (step >= names.length) step = 0;
-                if (hid == null) return;
-                hid.sendGamepadFull(masks[step], hats[step], 0, 0, 0, 0);
-                Log.i(TAG, "gpsweep " + (step + 1) + "/" + names.length + " " + names[step]);
-                toast("手柄自检 " + (step + 1) + "/" + names.length + "：" + names[step]);
-                handler.postDelayed(() -> {
-                    if (hid != null) hid.sendGamepadFull(0, 15, 0, 0, 0, 0);
-                }, 520);
-                handler.postDelayed(this, 900);
-            }
-        }, 600);
-    }
-
     private void toast(String message) {
         android.widget.Toast.makeText(this, message, android.widget.Toast.LENGTH_SHORT).show();
     }
@@ -2040,6 +1935,7 @@ public class MainActivity extends Activity {
 
     private void applyIntentExtras(Intent intent) {
         if (intent == null) return;
+        Handler callbacks = new Handler(Looper.getMainLooper());
         // Debug/test hook: adb cannot change the system rotation without WRITE_SETTINGS,
         // so the app can force its own orientation for automated screenshots.
         if (intent.hasExtra("orient")) {
@@ -2052,29 +1948,29 @@ public class MainActivity extends Activity {
                 setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
             }
         }
-        if (intent.hasExtra("gpsweep")) startGamepadSweep();
+        if (intent.hasExtra("gpsweep")) HidDiagnostics.startGamepadSweep(hid, this::toast);
         if (intent.hasExtra("devlist")) {
             Log.i(TAG, "devlist requested, landscape=" + landscape);
             // A main-looper handler, not view.postDelayed: the forced orientation change recreates the
             // activity, and a pending view.post on the destroyed hierarchy would never run.
-            new Handler(Looper.getMainLooper()).postDelayed(this::showDeviceSheet, 1600);
+            callbacks.postDelayed(this::showDeviceSheet, 1600);
         }
         // Debug/test hook: same call as tapping 「断开」 on the connected row, so the muted
         // auto-reconnect can be checked from adb (there is no way to tap in MIUI).
         if (intent.hasExtra("devcut")) {
             int ms = Math.max(500, intent.getIntExtra("devcut", 6000));
-            new Handler(Looper.getMainLooper()).postDelayed(() -> {
+            callbacks.postDelayed(() -> {
                 if (hid != null) hid.disconnectCurrent();
             }, ms);
         }
         int preview=intent.getIntExtra("remoteoptions",0);
         if (preview==1 || preview==2)
-            new Handler(Looper.getMainLooper()).postDelayed(()->remoteOptions(preview==2),900);
+            callbacks.postDelayed(()->remoteOptions(preview==2),900);
         if (intent.getIntExtra("padcheck",0)==1) PadProbe.check(this);
         if (intent.hasExtra("mousetest")) {
             int ms = intent.getIntExtra("mousetest", 0);
             if (ms < 1000) ms = 4000;
-            startMouseStress(ms);
+            HidDiagnostics.startMouseStress(hid, this::toast, ms);
         }
         if (intent.hasExtra("mousegap")) {
             int gap = Math.max(1, intent.getIntExtra("mousegap", 9));
@@ -2157,7 +2053,7 @@ public class MainActivity extends Activity {
         if (intent.hasExtra("pair_dialog")) showPairingDialog();
         if (intent.hasExtra("community")) {
             int page = intent.getIntExtra("community", 0);
-            new Handler(Looper.getMainLooper()).postDelayed(() -> {
+            callbacks.postDelayed(() -> {
                 if (isDestroyed() || isFinishing()) return;
                 if (page == 1) showWelcome();
                 if (page == 2) community.feedback(TAB_NAMES[currentTab], pcMode);
@@ -2184,13 +2080,13 @@ public class MainActivity extends Activity {
         }
         // Debug/test hook: open the collapsed 平板/电脑 menu so it can be screenshotted.
         if (intent.getIntExtra("modemenu", 0) == 1) {
-            new Handler(Looper.getMainLooper()).postDelayed(() -> {
+            callbacks.postDelayed(() -> {
                 if (!isFinishing() && !isDestroyed()) showModeMenu(more);
             }, 900);
         }
         // Show the same menu as a tap on the header ellipsis.
         if (intent.getIntExtra("moremenu", 0) == 1) {
-            new Handler(Looper.getMainLooper()).postDelayed(() -> {
+            callbacks.postDelayed(() -> {
                 if (!isFinishing() && !isDestroyed()) showActions(more);
             }, 700);
         }
@@ -2249,19 +2145,19 @@ public class MainActivity extends Activity {
         }
         if (gamepadView != null && intent.getIntExtra("gpsim", 0) > 0) {
             final int scenario = intent.getIntExtra("gpsim", 0);
-            new Handler(Looper.getMainLooper()).postDelayed(() -> {
+            callbacks.postDelayed(() -> {
                 if (currentTab == TAB_GAMEPAD) gamepadView.debugSyntheticTouch(scenario);
             }, 900);
         }
         if (gamepadView != null && intent.getIntExtra("gpdialog", 0) == 1) {
-            new Handler(Looper.getMainLooper()).postDelayed(() -> gamepadView.showSettingsDialog(), 900);
+            callbacks.postDelayed(() -> gamepadView.showSettingsDialog(), 900);
         }
         // Debug/test hook: 1 = 按键映射 dialog, 2 = the target picker of the A button, 3 = self test.
         // A main-looper Handler is used on purpose: --ei orient recreates the activity and a
         // View.postDelayed callback on the old view hierarchy would never run.
         final int gpmap = intent.getIntExtra("gpmap", 0);
         if (gamepadView != null && gpmap != 0) {
-            new Handler(Looper.getMainLooper()).postDelayed(() -> {
+            callbacks.postDelayed(() -> {
                 if (gpmap == 1) gamepadView.showMappingDialog();
                 else if (gpmap == 2) gamepadView.debugShowTargetPicker(HidConstants.GP_A);
                 else if (gpmap == 3) gamepadView.debugMappingSelfTest();
@@ -2269,21 +2165,21 @@ public class MainActivity extends Activity {
         }
         // Debug/test hook: open the gesture settings dialog so it can be screenshotted.
         if (intent.getIntExtra("stripdlg",0)==1) {
-            new Handler(Looper.getMainLooper()).postDelayed(() -> touchpadView.showStripSettings(),900);
+            callbacks.postDelayed(() -> touchpadView.showStripSettings(),900);
         }
         if (intent.getIntExtra("pgdlg", 0) == 1) {
-            new Handler(Looper.getMainLooper()).postDelayed(this::showGestureDialog, 1600);
+            callbacks.postDelayed(this::showGestureDialog, 1600);
         }
         // Debug/test hook: open the pointer sensitivity dialog (speed / wheel rows / hold cadence).
         if (intent.getIntExtra("sensdlg", 0) == 1) {
-            new Handler(Looper.getMainLooper()).postDelayed(
+            callbacks.postDelayed(
                     () -> SensitivityDialog.show(this, this::refreshPads), 1600);
         }
         // Debug/test hook: 1 = show the scroll strip in its "dragging" look for screenshots
         // (MIUI rejects adb input tap, so a real drag cannot be simulated). Value = finger position %.
         if (touchpadView != null && intent.hasExtra("striptest")) {
             final int pct = intent.getIntExtra("striptest", 50);
-            new Handler(Looper.getMainLooper()).postDelayed(() -> {
+            callbacks.postDelayed(() -> {
                 if (currentTab == TAB_TOUCHPAD) touchpadView.debugShowStripActive(pct);
             }, 1700);
         }
@@ -2291,7 +2187,7 @@ public class MainActivity extends Activity {
         // (verifies "tapping the arrows does not move the thumb"). v0.40.0.
         if (touchpadView != null && intent.hasExtra("striptap")) {
             final int dir = intent.getIntExtra("striptap", 1);
-            new Handler(Looper.getMainLooper()).postDelayed(() -> {
+            callbacks.postDelayed(() -> {
                 if (currentTab == TAB_TOUCHPAD) touchpadView.debugShowStripTap(dir);
             }, 1700);
         }
@@ -2300,13 +2196,13 @@ public class MainActivity extends Activity {
         // and no "sent id=3" report — proof that grabbing the thumb no longer fires the arrows.
         if (intent.getIntExtra("striptest", 0) > 0) {
             final int which = intent.getIntExtra("striptest", 1);
-            new Handler(Looper.getMainLooper()).postDelayed(() -> {
+            callbacks.postDelayed(() -> {
                 if (touchpadView != null && currentTab == TAB_TOUCHPAD) touchpadView.debugStripSendTest(which);
                 else Log.i("PhoneKB-Pad", "striptest skipped: touchpad page not visible");
             }, 1800);
         }
         if (touchpadView != null && intent.hasExtra("stripgrab")) {
-            new Handler(Looper.getMainLooper()).postDelayed(() -> {
+            callbacks.postDelayed(() -> {
                 if (currentTab == TAB_TOUCHPAD) touchpadView.debugGrabPress();
             }, 1700);
         }
@@ -2326,7 +2222,7 @@ public class MainActivity extends Activity {
         if (intent.hasExtra("hidlog")) HidManager.setTimingLog(intent.getIntExtra("hidlog",0)==1);
         // Debug/test hook: press a key, wobble inside the 9 dp slop, release — proves slop works.
         if (intent.getIntExtra("kbslop", 0) == 1) {
-            new Handler(Looper.getMainLooper()).postDelayed(() -> {
+            callbacks.postDelayed(() -> {
                 if (keyboardView != null && currentTab == TAB_KEYBOARD) keyboardView.debugSlopTest();
                 else Log.i("PhoneKB-KB", "slop test skipped: keyboard page not visible");
             }, 2000);
@@ -2341,13 +2237,13 @@ public class MainActivity extends Activity {
         // Debug/test hook: show the 9-key letter strip for a screenshot (--ei t9pop 1), or walk the
         // whole path "press pad 7 → slide one cell → lift" so logcat proves the letter went out.
         if (intent.getIntExtra("t9pop", 0) == 1) {
-            new Handler(Looper.getMainLooper()).postDelayed(() -> {
+            callbacks.postDelayed(() -> {
                 if (keyboardView != null && currentTab == TAB_KEYBOARD) keyboardView.debugShowT9Popup();
                 else Log.i("PhoneKB-KB", "t9 popup skipped: keyboard page not visible");
             }, 2000);
         }
         if (intent.getIntExtra("t9test", 0) == 1) {
-            new Handler(Looper.getMainLooper()).postDelayed(() -> {
+            callbacks.postDelayed(() -> {
                 if (keyboardView != null && currentTab == TAB_KEYBOARD) keyboardView.debugT9Test();
                 else Log.i("PhoneKB-KB", "t9 test skipped: keyboard page not visible");
             }, 2000);
@@ -2357,181 +2253,18 @@ public class MainActivity extends Activity {
             if (gamepadView != null) gamepadView.setCrossOn(intent.getIntExtra("gpcross", 1) != 0);
         }
         if (intent.getIntExtra("gpedit",0)==1) {
-            new Handler(Looper.getMainLooper()).postDelayed(() -> {
+            callbacks.postDelayed(() -> {
                 if (gamepadView!=null && currentTab==TAB_GAMEPAD) gamepadView.editXbox();
             },2100);
         }
         if (intent.getIntExtra("gpfull", 0) == 1) {
-            new Handler(Looper.getMainLooper()).postDelayed(() -> {
+            callbacks.postDelayed(() -> {
                 if (gamepadView != null && currentTab == TAB_GAMEPAD) gamepadView.setFullscreen(true);
                 else Log.i("PhoneKB-GP", "gpfull skipped: gamepad page not visible");
             }, 1500);
         }
         if (intent.getIntExtra("hidlegacy", 0) == 1) HidManager.setLegacySend(true);
-        int gpTest = intent.getIntExtra("gptest", 0);
-        if (gpTest > 0) {
-            new Thread(() -> runGamepadSelfTest(gpTest), "gamepad-self-test").start();
-        }
-        // Debug/test hook: N fast keyboard taps (down, 8 ms, up) so logcat can prove that every
-        // keyboard edge reaches the host (before v0.41 newest-wins swallowed the down report).
-        int kbTest = intent.getIntExtra("kbtest", 0);
-        if (kbTest > 0) {
-            new Thread(() -> {
-                HidManager manager = hid;
-                if (manager == null) return;
-                sleepQuietly(1200);
-                for (int i = 0; i < kbTest; i++) {
-                    Log.i("PhoneKB-KB", "kbtest tap " + i);
-                    manager.keyboardPress(0, HidConstants.KEY_A);
-                    sleepQuietly(8);
-                    manager.keyboardRelease();
-                    sleepQuietly(150);
-                }
-            }, "keyboard-self-test").start();
-        }
-        // Debug/test hook: fire the brightness consumer usages so the host can capture them
-        // with "adb shell getevent" (adb cannot tap the on-screen brightness keys).
-        if (intent.getIntExtra("brighttest", 0) == 1) {
-            new Thread(() -> {
-                if (hid == null) return;
-                sleepQuietly(1200);
-                for (int i = 0; i < 2; i++) {
-                    hid.tapConsumer(HidConstants.CONSUMER_BRIGHTNESS_INCREMENT);
-                    sleepQuietly(600);
-                    hid.tapConsumer(HidConstants.CONSUMER_BRIGHTNESS_DECREMENT);
-                    sleepQuietly(600);
-                }
-            }, "brightness-self-test").start();
-        }
-    }
-
-    /** Debug only: presses every gamepad control once so a host-side getevent log can verify it. */
-    private void runGamepadSelfTest(int mode) {
-        HidManager manager = hid;
-        if (manager == null) return;
-        Thread self = Thread.currentThread();
-        sleepQuietly(1800);
-        int[] buttons = {HidConstants.GP_A, HidConstants.GP_B, HidConstants.GP_X, HidConstants.GP_Y,
-                HidConstants.GP_L1, HidConstants.GP_R1, HidConstants.GP_SELECT, HidConstants.GP_START};
-        int[] dirs = {HidConstants.GP_UP, HidConstants.GP_RIGHT, HidConstants.GP_DOWN, HidConstants.GP_LEFT};
-        if (mode == 1 || mode == 3) {
-            for (int b : buttons) {
-                if (self.isInterrupted()) return;
-                gamepadPulse(manager, b);
-            }
-        }
-        if (mode == 2 || mode == 3) {
-            for (int b : dirs) {
-                if (self.isInterrupted()) return;
-                gamepadPulse(manager, b);
-            }
-        }
-        if (mode == 4) {
-            gamepadPulse(manager, HidConstants.GP_UP | HidConstants.GP_RIGHT);
-            gamepadPulse(manager, HidConstants.GP_DOWN | HidConstants.GP_LEFT);
-        }
-        if (mode == 5) {
-            for (int hat = 0; hat <= 7; hat++) {
-                if (self.isInterrupted()) return;
-                manager.sendGamepadHat(hat);
-                sleepQuietly(400);
-                manager.sendGamepadHat(0x0F);
-                sleepQuietly(250);
-            }
-        }
-        if (mode == 6) {
-            // 30 taps, 120 ms apart: a human tap cadence. Host side must see all 30 press edges.
-            for (int i = 0; i < 30; i++) {
-                if (self.isInterrupted()) return;
-                manager.sendGamepad(HidConstants.GP_A);
-                sleepQuietly(26);
-                manager.sendGamepad(0);
-                sleepQuietly(94);
-            }
-        }
-        if (mode == 7) {
-            // 10 taps, 55 ms apart: faster than any host poll window - stress test for the queue.
-            for (int i = 0; i < 10; i++) {
-                if (self.isInterrupted()) return;
-                manager.sendGamepad(HidConstants.GP_A);
-                sleepQuietly(20);
-                manager.sendGamepad(0);
-                sleepQuietly(35);
-            }
-        }
-        if (mode == 9) {
-            // Every control once, with the full 4-axis report (both sticks) included.
-            int[] keys = {HidConstants.GP_A, HidConstants.GP_B, HidConstants.GP_X, HidConstants.GP_Y,
-                    HidConstants.GP_L1, HidConstants.GP_R1, HidConstants.GP_L2, HidConstants.GP_R2,
-                    HidConstants.GP_SELECT, HidConstants.GP_START,
-                    HidConstants.GP_UP, HidConstants.GP_DOWN, HidConstants.GP_LEFT, HidConstants.GP_RIGHT};
-            for (int k : keys) {
-                if (self.isInterrupted()) return;
-                manager.sendGamepadFull(k, 0x0F, 0, 0, 0, 0);
-                sleepQuietly(180);
-                manager.sendGamepadFull(0, 0x0F, 0, 0, 0, 0);
-                sleepQuietly(120);
-            }
-            // left stick sweep, then right stick sweep
-            for (int i = -3; i <= 3; i++) {
-                if (self.isInterrupted()) return;
-                manager.sendGamepadFull(0, 0x0F, i * 40, 0, 0, 0);
-                sleepQuietly(120);
-            }
-            for (int i = -3; i <= 3; i++) {
-                if (self.isInterrupted()) return;
-                manager.sendGamepadFull(0, 0x0F, 0, 0, i * 40, 0);
-                sleepQuietly(120);
-            }
-            for (int i = -3; i <= 3; i++) {
-                if (self.isInterrupted()) return;
-                manager.sendGamepadFull(0, 0x0F, 0, 0, 0, i * 40);
-                sleepQuietly(120);
-            }
-        }
-        if (mode == 10) {
-            // right stick only: does the host see ABS_RX / ABS_RY at all?
-            for (int i = 0; i < 5; i++) {
-                if (self.isInterrupted()) return;
-                manager.sendGamepadFull(0, 0x0F, 0, 0, 100, 0);
-                sleepQuietly(300);
-                manager.sendGamepadFull(0, 0x0F, 0, 0, -100, 0);
-                sleepQuietly(300);
-                manager.sendGamepadFull(0, 0x0F, 0, 0, 0, 100);
-                sleepQuietly(300);
-                manager.sendGamepadFull(0, 0x0F, 0, 0, 0, -100);
-                sleepQuietly(300);
-            }
-            manager.sendGamepadFull(0, 0x0F, 0, 0, 0, 0);
-        }
-        if (mode == 8) {
-            // Flood the queue exactly like an active joystick would, then press A. The press must
-            // not wait behind the backlog: legacy FIFO queued it, the coalescing sender does not.
-            for (int i = 0; i < 200; i++) {
-                manager.sendGamepadFull(0, 0x0F, (i % 200) - 100, 0, 0, 0);
-            }
-            manager.sendGamepad(HidConstants.GP_A);
-            sleepQuietly(120);
-            manager.sendGamepad(0);
-        }
-        manager.sendGamepad(0);
-        Log.i("PhoneKB-GP", "self-test done mode=" + mode
-                + " drops=" + HidManager.takeDropCount() + " retries=" + HidManager.takeRetryCount());
-    }
-
-    private static void gamepadPulse(HidManager manager, int mask) {
-        manager.sendGamepad(mask);
-        sleepQuietly(320);
-        manager.sendGamepad(0);
-        sleepQuietly(240);
-    }
-
-    private static void sleepQuietly(long millis) {
-        try {
-            Thread.sleep(millis);
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-        }
+        HidDiagnostics.runTests(intent, hid);
     }
 
     // ------------------------------------------------------------- immersive

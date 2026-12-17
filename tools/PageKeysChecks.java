@@ -60,6 +60,20 @@ public final class PageKeysChecks {
             video.cancel();
             if (video.nextReport()!=null) throw new AssertionError("cancel");
         }
+        VideoScroll idle=new VideoScroll();
+        if (idle.heartbeat(false,0)!=null || idle.heartbeat(true,100)!=null
+                || idle.heartbeat(true,5099)!=null) throw new AssertionError("early heartbeat");
+        byte[] neutral=new byte[4];
+        if (!java.util.Arrays.equals(neutral,idle.heartbeat(true,5100))
+                || !java.util.Arrays.equals(neutral,idle.heartbeat(true,20100))
+                || idle.heartbeat(true,20101)!=null) throw new AssertionError("idle cadence");
+        idle.begin(true,1,25000);
+        if (idle.heartbeat(true,25100)!=null) throw new AssertionError("during scroll");
+        idle.cancel();
+        if (idle.heartbeat(false,25200)!=null || idle.heartbeat(true,40000)!=null
+                || !java.util.Arrays.equals(neutral,idle.heartbeat(true,45000)))
+            throw new AssertionError("restart");
+        System.out.println("Idle heartbeat: cadence, payload, suppression and reset passed");
         System.out.println("VideoScroll: strengths, directions, cooldown, repeat and cancel passed");
         System.out.println("PageKeys: both keys, four intervals, release and cancellation passed");
     }
