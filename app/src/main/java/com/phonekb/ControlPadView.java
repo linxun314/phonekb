@@ -503,10 +503,7 @@ public class ControlPadView extends View {
         frost.setColor(0x248583bf);
         c.drawRoundRect(x-r,top,x+r,bottom,r,r,frost);
         stripThumbRect.set(x - r, y - half, x + r, y + half);
-        frost.setColor(grab ? 0xffb2a4ff : 0xffffffff);
-        c.drawRoundRect(stripThumbRect, r, r, frost);
-        frost.setColor(0xff918db7);
-        for (int i = -1; i <= 1; i++) c.drawLine(x-5*unit,y+i*4*unit,x+5*unit,y+i*4*unit,frost);
+        glass.thumb(c,stripThumbRect,grab);
     }
 
     /**

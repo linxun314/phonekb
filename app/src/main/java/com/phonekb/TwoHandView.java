@@ -34,7 +34,9 @@ public class TwoHandView extends View {
     private static final int B_VOL_DOWN = 8;
     private static final int B_NUMPAD = 9;
     private static final int B_KEYBOARD = 10;
-    private static final int BUTTON_COUNT = 11;
+    private static final int B_SWITCH = 11, LEFT_CLICK = 12, RIGHT_CLICK = 13, BUTTON_COUNT = 14;
+    private boolean shortcuts = true;
+    private int modifiers;
 
     private final HidManager hid;
     private final PadController pad;
@@ -143,6 +145,15 @@ public class TwoHandView extends View {
                 layoutBoard(margin, margin + padH + gap, margin + contentW, margin + contentH, 4);
             }
         }
+        float height = Ui.dp(getContext(),48);
+        buttons[LEFT_CLICK].setEmpty();
+        buttons[RIGHT_CLICK].setEmpty();
+        if (padRect.height() >= height*3 + gap) {
+            float bottom = padRect.bottom;
+            padRect.bottom -= height + gap;
+            buttons[LEFT_CLICK].set(padRect.left,bottom-height,padRect.centerX()-gap/2,bottom);
+            buttons[RIGHT_CLICK].set(padRect.centerX()+gap/2,bottom-height,padRect.right,bottom);
+        }
     }
 
     private void layoutBoard(float left, float top, float right, float bottom, int rows) {
@@ -151,11 +162,11 @@ public class TwoHandView extends View {
         if (boardW <= 0 || boardH <= 0) return;
         float rowH = (boardH - gap * (rows - 1)) / rows;
         // rows are laid out top -> bottom as arrays of buttons
-        int[][] rowsDef = {
+        int[][] rowsDef = shortcuts ? new int[][]{{0,1,2},{3,4,5},{6,7,11},{8,9,10}} : new int[][]{
                 {B_VOL_UP, B_VOL_DOWN, B_MUTE},
                 {B_PREV, B_PLAY, B_NEXT},
                 {B_BACK, B_HOME, B_RECENTS},
-                {B_NUMPAD, B_KEYBOARD}
+                {B_NUMPAD, B_KEYBOARD, B_SWITCH}
         };
         for (int row = 0; row < rowsDef.length; row++) {
             int[] def = rowsDef[row];
@@ -183,11 +194,25 @@ public class TwoHandView extends View {
             RectF rect = buttons[i];
             if (rect.isEmpty()) continue;
             boolean down = pointerButton.containsValue(i);
+            if (i == LEFT_CLICK || i == RIGHT_CLICK) {
+                glass.key(canvas,rect,keyRadius,down,false);
+                Ui.textCenter(canvas,i == LEFT_CLICK ? "左键" : "右键",rect.centerX(),rect.centerY(),labelPaint);
+                continue;
+            }
+            if (shortcuts || i == B_SWITCH) {
+                boolean on = shortcuts && i < 3 && (modifiers & ShortcutKeys.KEYS[i].modifier) != 0;
+                glass.key(canvas,rect,keyRadius,down,on);
+                labelPaint.setColor(on ? 0xffffffff : Ui.TEXT);
+                Ui.textCenter(canvas,i == B_SWITCH ? (shortcuts ? "媒体" : "快捷") : ShortcutKeys.KEYS[i].label,
+                        rect.centerX(),rect.centerY(),labelPaint);
+                labelPaint.setColor(Ui.TEXT);
+                continue;
+            }
             Paint fill = keyPaint;
             if (i == B_NUMPAD && overlay == ControlPadView.OVERLAY_NUMPAD) fill = pressPaint;
             else if (i == B_KEYBOARD && overlay == ControlPadView.OVERLAY_KEYBOARD) fill = pressPaint;
             else if (down) fill = pressPaint;
-            glass.panel(canvas, rect, keyRadius, fill == pressPaint);
+            glass.key(canvas, rect, keyRadius, down, fill == pressPaint);
             switch (i) {
                 case B_BACK:
                     Icons.draw(canvas, Icons.BACK, iconBox(rect), icon);
@@ -228,8 +253,9 @@ public class TwoHandView extends View {
         }
     }
 
+    private final RectF box = new RectF();
     private RectF iconBox(RectF rect) {
-        RectF box = new RectF(rect);
+        box.set(rect);
         box.inset(rect.width() * 0.30f, rect.height() * 0.24f);
         return box;
     }
@@ -242,6 +268,25 @@ public class TwoHandView extends View {
     }
 
     private void perform(int index) {
+        if (index == LEFT_CLICK || index == RIGHT_CLICK) {
+            hid.mouseClick(index == LEFT_CLICK ? 1 : 2);
+            return;
+        }
+        if (index == B_SWITCH) {
+            shortcuts = !shortcuts;
+            modifiers = 0;
+            relayout();
+            return;
+        }
+        if (shortcuts) {
+            ShortcutKeys key = ShortcutKeys.KEYS[index];
+            if (key.usage == 0) modifiers ^= key.modifier;
+            else {
+                hid.tapCombo(modifiers | key.modifier, key.usage);
+                modifiers = 0;
+            }
+            return;
+        }
         switch (index) {
             case B_BACK:
                 hid.tapConsumer(HidConstants.CONSUMER_AC_BACK);
@@ -291,6 +336,7 @@ public class TwoHandView extends View {
     }
 
     void cancelInput() {
+        modifiers = 0;
         pad.cancel();
         padActive = false;
         clearPressed();
@@ -315,8 +361,8 @@ public class TwoHandView extends View {
                 int index = hitButton(x, y);
                 if (index >= 0) {
                     pointerButton.put(e.getPointerId(0), index);
-                    haptic();
                     perform(index);
+                    haptic();
                     invalidate();
                     return true;
                 }
@@ -331,8 +377,8 @@ public class TwoHandView extends View {
                 int index = hitButton(e.getX(idx), e.getY(idx));
                 if (index >= 0) {
                     pointerButton.put(e.getPointerId(idx), index);
-                    haptic();
                     perform(index);
+                    haptic();
                     invalidate();
                     return true;
                 }

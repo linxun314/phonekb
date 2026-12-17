@@ -307,7 +307,7 @@ public class MainActivity extends Activity {
         // 单手 page removed in v0.37.6; a leftover true pref would hide every tab with no way back.
         oneHandMode = false;
         if (prefs.getBoolean("one_hand", false)) prefs.edit().putBoolean("one_hand", false).apply();
-        twoHandSwapped = prefs.getBoolean("twohand_swapped", false);
+        twoHandSwapped = prefs.getBoolean("twohand_swapped", true);
         currentTab = Math.max(0, Math.min(TAB_NAMES.length - 1, prefs.getInt("last_tab", TAB_KEYBOARD)));
         landscape = getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE;
         kbSplit = Math.max(SPLIT_MIN, Math.min(SPLIT_MAX,
@@ -428,7 +428,7 @@ public class MainActivity extends Activity {
         }
 
         footer = new TextView(this);
-        footer.setText("PhoneKB v0.59.5 · 蓝牙 HID · 平板 / 电脑 · 键盘 / 触控板 / 媒体 / 手柄");
+        footer.setText("PhoneKB v2.0.0-beta.1 · 蓝牙 HID · 平板 / 电脑 · 键盘 / 触控板 / 媒体 / 手柄 / 双手");
         footer.setTextColor(Ui.TEXT_DIM);
         footer.setTextSize(11);
         footer.setGravity(Gravity.CENTER);
@@ -1902,11 +1902,45 @@ public class MainActivity extends Activity {
     }
 
     private void showWelcome() {
-        new AlertDialog.Builder(this).setTitle("用手机控制哪台设备？")
-                .setMessage("对方无需安装应用。请先打开蓝牙，再选择设备类型开始配对。连接后在触控板轻划，试试移动光标。")
-                .setPositiveButton("平板", (d, i) -> { setPcMode(false); selectTab(TAB_TOUCHPAD); beginPairing(); })
-                .setNeutralButton("电脑", (d, i) -> { setPcMode(true); selectTab(TAB_TOUCHPAD); beginPairing(); })
-                .setNegativeButton("先体验", null).show();
+        Dialog dialog = new Dialog(this, android.R.style.Theme_Material_Light_NoActionBar);
+        ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(true);
+        installInsetsPadding(scroll);
+        scroll.setBackground(Glass.background());
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setGravity(Gravity.CENTER);
+        box.setPadding(dp(24),dp(28),dp(24),dp(20));
+        scroll.addView(box);
+        box.addView(plainText("➤  PhoneKB 2.0",24,Ui.ACCENT));
+        TextView title = plainText("连接设备",34,Glass.INK);
+        title.setPadding(0,dp(32),0,dp(8));
+        box.addView(title);
+        box.addView(plainText("打开蓝牙，对方无需安装应用",15,Ui.TEXT_DIM));
+        box.addView(new PairingArt(this), new LinearLayout.LayoutParams(-1,dp(192)));
+        boolean[] computer = {pcMode};
+        box.addView(SettingsRows.MORE.segment(this,new String[]{"平板","电脑"},
+                pcMode ? 1 : 0, index -> computer[0] = index == 1));
+        TextView pair = plainText("开始配对",19,0xffffffff);
+        android.graphics.drawable.GradientDrawable face = new android.graphics.drawable.GradientDrawable(
+                android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{0xff9989ff,0xff5841c9});
+        face.setCornerRadius(dp(28));
+        pair.setBackground(face);
+        pair.setOnClickListener(v -> {
+            dialog.dismiss();
+            setPcMode(computer[0]);
+            selectTab(TAB_TOUCHPAD);
+            beginPairing();
+        });
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1,dp(56));
+        lp.topMargin = dp(24);
+        box.addView(pair,lp);
+        TextView skip = plainText("先体验",15,Ui.TEXT_DIM);
+        skip.setOnClickListener(v -> dialog.dismiss());
+        box.addView(skip,new LinearLayout.LayoutParams(-1,dp(56)));
+        dialog.setContentView(scroll);
+        dialog.show();
     }
 
     private void toast(String message) {

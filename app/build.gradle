@@ -10,8 +10,8 @@ android {
         applicationId 'com.phonekb'
         minSdk 28
         targetSdk 36
-        versionCode 102
-        versionName '0.59.5'
+        versionCode 103
+        versionName '2.0.0-beta.1'
     }
 
     buildTypes {

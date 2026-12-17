@@ -39,7 +39,7 @@ public final class Ui {
     public static final int SURFACE_2 = 0xFFE9EBFC;
     public static final int KEY = 0xFFFFFFFF;
     public static final int KEY_PRESSED = 0xFFCEC9FF;
-    public static final int ACCENT = 0xFF5953A1;
+    public static final int ACCENT = 0xFF5C48CE;
     public static final int TEXT = 0xFF1B1C30;
     public static final int TEXT_DIM = 0xFF595B78;
     public static final int OK = 0xFF409639;
@@ -47,7 +47,7 @@ public final class Ui {
     public static final int ERR = 0xFFB02F48;
 
     // Mode order follows MainActivity.TAB_NAMES. One palette for the rail and its canvas.
-    public static final int KEYBOARD = 0xFFE2E5FC;
+    public static final int KEYBOARD = 0xFFE9EAFC;
     public static final int TRACKPAD = 0xFFFFEB99;
     public static final int MEDIA = 0xFFFFC6D8;
     public static final int GAMEPAD = 0xFFDCD4F6;

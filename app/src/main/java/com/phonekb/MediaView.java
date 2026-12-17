@@ -230,10 +230,11 @@ public class MediaView extends View {
         for (int i = 0; i < BAR_COUNT; i++) {
             float x = barAreas[i].centerX();
             float r = i == BAR_PLAY ? radius : Math.min(barAreas[i].width() * .44f, radius * .61f);
-            glass.disc(c,x,y,r,pressedBar == i);
+            if (i == BAR_PLAY) glass.dial(c,x,y,r,pressedBar == i);
+            else glass.disc(c,x,y,r,pressedBar == i);
             float s = r * (i == BAR_PLAY ? .43f : .62f);
             glyph.set(x-s, y-s, x+s, y+s);
-            Icons.draw(c, i == BAR_PLAY ? Icons.PLAY : i == BAR_PREV ? Icons.PREV : Icons.NEXT, glyph, ink);
+            Icons.draw(c, i == BAR_PLAY ? Icons.PLAY : i == BAR_PREV ? Icons.PREV : Icons.NEXT, glyph, i == BAR_PLAY ? active : ink);
         }
         for (int i=0; i<2; i++) drawSkip(c, pillAreas[i], i);
         panel.set(keys[1].rect.left,keys[1].rect.top,keys[0].rect.right,keys[6].rect.bottom);

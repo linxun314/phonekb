@@ -94,8 +94,17 @@ public final class HidManager implements PadController.Output {
     private static final int EDGE_QUEUE_MAX = 64;
     private boolean flushQueued;
     private long lastGamepadSentAt;
-    private int lastGamepadButtons = -1;
-    private int lastGamepadHat = -1;
+    // Guarded by pendingLock. Only the stick timer waits, never the sender.
+    private boolean stickTimer;
+    private final Runnable wakeStick = () -> {
+        synchronized (pendingLock) {
+            stickTimer = false;
+            if (!flushQueued && !pendingReports.isEmpty()) {
+                flushQueued = true;
+                sendExecutor.execute(this::flushPending);
+            }
+        }
+    };
     /** Hosts poll the HID channel at ~125 Hz; sending faster only burns the Bluetooth queue. */
     private static final long MIN_GAMEPAD_GAP_MS = 4;
     /** Debug switch: logs submit/sent timestamps so a host getevent run can be time-aligned. */
@@ -987,6 +996,14 @@ public final class HidManager implements PadController.Output {
                         return;
                     }
                     if (pendingReports.containsKey(HidConstants.REPORT_GAMEPAD)) {
+                        long due = lastGamepadSentAt + MIN_GAMEPAD_GAP_MS;
+                        if (due > SystemClock.uptimeMillis()) {
+                            if (!stickTimer) stickTimer = mouseHandler().postAtTime(wakeStick, due);
+                            if (stickTimer) {
+                                flushQueued = false;
+                                return;
+                            }
+                        }
                         reportId = HidConstants.REPORT_GAMEPAD;
                     } else {
                         reportId = pendingReports.keySet().iterator().next();
@@ -995,17 +1012,6 @@ public final class HidManager implements PadController.Output {
                 }
             }
             if (reportId == HidConstants.REPORT_GAMEPAD) {
-                // Button/hat edges go out immediately; only pure stick movement is rate limited,
-                // otherwise a press could wait up to a few ms behind stick frames.
-                int buttons = data.length > 2 ? (data[1] & 0xFF) | ((data[2] & 0xFF) << 8) : 0;
-                int hat = data.length > 0 ? (data[0] & 0x0F) : neutralHat;
-                boolean edge = buttons != lastGamepadButtons || hat != lastGamepadHat;
-                if (!edge) {
-                    long wait = MIN_GAMEPAD_GAP_MS - (SystemClock.uptimeMillis() - lastGamepadSentAt);
-                    if (wait > 0) sleepQuietly(wait);
-                }
-                lastGamepadButtons = buttons;
-                lastGamepadHat = hat;
                 lastGamepadSentAt = SystemClock.uptimeMillis();
             }
             if (d == null || h == null || state != STATE_CONNECTED) {

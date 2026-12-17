@@ -99,7 +99,7 @@ public class KeyboardView extends View {
     private final Paint chipFlashLabelPaint;
     private final Paint darkLabelPaint;
     private final Paint toolbarPaint;
-    private final Paint keyShadow = Ui.fill(0x267080a9);
+    private final Glass glass;
     private final Paint divider = Ui.fill(0x356c3b44);
     private Runnable touchpadAction;
     private Listener layoutListener;
@@ -153,6 +153,7 @@ public class KeyboardView extends View {
         super(context);
         this.hid = hid;
         this.simple = simple;
+        glass = new Glass(Ui.dp(context,1));
         pad = Ui.dp(context, 4);
         gap = Ui.dp(context, 3);
         radius = Ui.dp(context, 8);
@@ -671,11 +672,9 @@ public class KeyboardView extends View {
                     || (layout == LAYOUT_PHONE && k.usage == HidConstants.KEY_ENTER && k != activeKey);
             boolean pressed = k == activeKey;
             Paint fill = latched ? modPaint : (pressed ? keyDownPaint : keyPaint);
-            if (!pressed && !simple && layout == LAYOUT_PHONE) {
-                canvas.drawRoundRect(k.rect.left,k.rect.top+gap*.5f,k.rect.right,k.rect.bottom+gap*.5f,
-                        radius,radius,keyShadow);
-            }
-            canvas.drawRoundRect(k.rect, radius, radius, fill);
+            if (!simple && layout == LAYOUT_PHONE)
+                glass.key(canvas,k.rect,radius,pressed,latched);
+            else canvas.drawRoundRect(k.rect, radius, radius, fill);
             if (k.letters != null) {
                 float lift = Ui.dp(getContext(), 9);
                 drawFitted(canvas, k.label, k.rect.centerX(), k.rect.centerY() - lift,

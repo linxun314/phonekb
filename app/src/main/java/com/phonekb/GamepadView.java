@@ -1040,7 +1040,7 @@ public final class GamepadView extends View {
         g.arrange(w,h,padScale,btnScale);
         if (bodyRect.width() != width || bodyRect.height() != height || finish == null) {
             bodyRect.set(0,0,width,height);
-            backdrop = new android.graphics.LinearGradient(0,0,0,height,0xff24262b,0xff101115,android.graphics.Shader.TileMode.CLAMP);
+            backdrop = new android.graphics.LinearGradient(0,0,0,height,0xff292a30,0xff0b0c10,android.graphics.Shader.TileMode.CLAMP);
             finish = new android.graphics.LinearGradient(0,-1,0,1,0xff414349,0xff191a1f,android.graphics.Shader.TileMode.CLAMP);
             grip = new android.graphics.RadialGradient(0,-.22f,1.25f,0xff131519,0xff44464b,android.graphics.Shader.TileMode.CLAMP);
         }
@@ -1103,9 +1103,20 @@ public final class GamepadView extends View {
         c.drawCircle(0,0,.986f,satin);
         satin.setStrokeWidth(.022f);
         for (int i=0; i<8; i++) {
-            satin.setColor(i%2==0 ? 0xffff8529 : 0xff84858d);
+            satin.setColor(i%2==0 ? 0xffffae38 : 0xff84858d);
             c.drawLine(0,-.96f,0,i%2==0 ? -.86f : -.91f,satin);
             c.rotate(45);
+        }
+        if (!fastMode) {
+            satin.setColor(0xffffb343);
+            satin.setStrokeWidth(.014f);
+            c.save();
+            c.rotate(-76);
+            for (int i=0;i<16;i++) {
+                c.drawLine(0,-.87f,0,-.81f,satin);
+                c.rotate(4);
+            }
+            c.restore();
         }
         c.translate(horizontal*.29f/127,vertical*.29f/127);
         satin.setColor(0xff06070a);
