@@ -63,8 +63,8 @@ enum SettingsRows {
                     button.setBackground(on ? Ui.rounded(ctx, Ui.KEY_PRESSED, 12) : null);
                     break;
                 case POINTER:
-                    button.setTextColor(on ? Ui.TEXT : Ui.TEXT_DIM);
-                    button.setBackground(Ui.rounded(ctx, on ? 0xFF3A60A8 : Ui.KEY, 14));
+                    button.setTextColor(on ? Ui.ACCENT : Ui.TEXT_DIM);
+                    button.setBackground(Ui.rounded(ctx, on ? Ui.KEY_PRESSED : Ui.KEY, 14));
                     button.setTypeface(null, on ? Typeface.BOLD : Typeface.NORMAL);
                     break;
                 case MORE:

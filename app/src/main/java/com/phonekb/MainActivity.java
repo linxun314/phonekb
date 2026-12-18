@@ -428,7 +428,7 @@ public class MainActivity extends Activity {
         }
 
         footer = new TextView(this);
-        footer.setText("PhoneKB v2.0.0-beta.1 · 蓝牙 HID · 平板 / 电脑 · 键盘 / 触控板 / 媒体 / 手柄 / 双手");
+        footer.setText("PhoneKB v2.0.0-beta.2 · 蓝牙 HID · 平板 / 电脑 · 键盘 / 触控板 / 媒体 / 手柄 / 双手");
         footer.setTextColor(Ui.TEXT_DIM);
         footer.setTextSize(11);
         footer.setGravity(Gravity.CENTER);

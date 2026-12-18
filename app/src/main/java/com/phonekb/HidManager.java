@@ -83,28 +83,22 @@ public final class HidManager implements PadController.Output {
      * press can never end up behind a backlog of stale joystick/touchpad frames.
      */
     private final Object pendingLock = new Object();
-    private final java.util.HashMap<Integer, byte[]> pendingReports = new java.util.HashMap<>();
-    /**
-     * Keyboard and consumer payloads carry edges (down / up), so coalescing them is wrong: a fast
-     * tap queues "down" and "up" within a few ms and newest-wins used to swallow the down report,
-     * so the host never saw the key at all (v0.41 "点击不灵敏"). Edges keep their order in a small
-     * FIFO; mouse and gamepad frames still coalesce because only their newest state matters.
-     */
-    private final java.util.ArrayDeque<EdgeReport> edgeReports = new java.util.ArrayDeque<>();
-    private static final int EDGE_QUEUE_MAX = 64;
+    private volatile ReportQueue reports = new ReportQueue();
     private boolean flushQueued;
-    private long lastGamepadSentAt;
-    // Guarded by pendingLock. Only the stick timer waits, never the sender.
     private boolean stickTimer;
     private final Runnable wakeStick = () -> {
         synchronized (pendingLock) {
             stickTimer = false;
-            if (!flushQueued && !pendingReports.isEmpty()) {
-                flushQueued = true;
-                sendExecutor.execute(this::flushPending);
-            }
+            if (!reports.empty()) requestFlush();
         }
     };
+
+    private void requestFlush() {
+        if (flushQueued) return;
+        flushQueued = true;
+        sendExecutor.execute(this::flushPending);
+    }
+
     /** Hosts poll the HID channel at ~125 Hz; sending faster only burns the Bluetooth queue. */
     private static final long MIN_GAMEPAD_GAP_MS = 4;
     /** Debug switch: logs submit/sent timestamps so a host getevent run can be time-aligned. */
@@ -225,7 +219,7 @@ public final class HidManager implements PadController.Output {
      */
     public static volatile long mouseGapMs = 9;
     private BluetoothAdapter adapter;
-    private BluetoothHidDevice hid;
+    private volatile BluetoothHidDevice hid;
     private volatile BluetoothDevice host;
     private volatile int state = STATE_UNKNOWN;
     private volatile String error = "";
@@ -236,7 +230,7 @@ public final class HidManager implements PadController.Output {
     private volatile boolean appRegistered;
     private volatile boolean everRegistered;
     private int registerGeneration;
-    private int reconnectAttempts;
+    private volatile int reconnectAttempts;
     /** How many times a dropped link is re-established before we stop and ask the user. */
     private static final int RECONNECT_MAX = 8;
     /** Longest backoff between two reconnect attempts. */
@@ -256,7 +250,9 @@ public final class HidManager implements PadController.Output {
         }
         @Override public void onServiceDisconnected(int profile) {
             hid = null;
-            host = null;
+            switchingTo = null;
+            reconnectToken.incrementAndGet();
+            changeHost(null);
             appRegistered = false;
             proxyRequested = false;
             post(STATE_ERROR, "HID 服务已断开", "请关闭再打开蓝牙后重试（点状态文字可重试）");
@@ -268,7 +264,7 @@ public final class HidManager implements PadController.Output {
             Log.i(TAG, "appStatus registered=" + registered + " plugged=" + nameOf(pluggedDevice));
             appRegistered = registered;
             if (!registered) {
-                host = null;
+                changeHost(null);
                 reconnectToken.incrementAndGet();
                 switchingTo = null;
                 if (everRegistered) {
@@ -287,16 +283,16 @@ public final class HidManager implements PadController.Output {
                         && hid.getConnectionState(pluggedDevice) == BluetoothProfile.STATE_CONNECTED;
             } catch (RuntimeException ignored) { }
             if (connected) {
-                host = pluggedDevice;
+                changeHost(pluggedDevice);
                 rememberHost(pluggedDevice);
                 rememberMeta(pluggedDevice);
                 if (switchingTo != null && switchingTo.equals(pluggedDevice)) switchingTo = null;
                 post(STATE_CONNECTED, "已连接", nameOf(pluggedDevice));
-                main.postDelayed(HidManager.this::releaseAllInputs, 300);
+                releaseAllInputs();
             } else {
                 // Cold start: if we already know a bonded host, try to pull the link up by ourselves
                 // instead of making the user walk to the tablet's Bluetooth settings every time.
-                host = null;
+                changeHost(null);
                 BluetoothDevice remembered = pluggedDevice != null ? pluggedDevice : lastHostDevice();
                 if (remembered != null && bondStateOf(remembered) == BluetoothDevice.BOND_BONDED) {
                     scheduleReconnect(remembered);
@@ -307,23 +303,32 @@ public final class HidManager implements PadController.Output {
         }
         @Override public void onConnectionStateChanged(BluetoothDevice device, int newState) {
             Log.i(TAG, "conn " + newState + " " + nameOf(device));
+            if (newState == BluetoothProfile.STATE_CONNECTED && !LinkPolicy.accepts(switchingTo, device)) {
+                try {
+                    if (hid != null) hid.disconnect(device);
+                } catch (RuntimeException ex) {
+                    Log.w(TAG, "late connection during switch", ex);
+                }
+                return;
+            }
             if (newState == BluetoothProfile.STATE_CONNECTING) {
                 if (host == null) post(STATE_WAITING, "正在重新连接", nameOf(device));
                 return;
             }
             if (newState == BluetoothProfile.STATE_CONNECTED) {
                 reconnectToken.incrementAndGet();
-                host = device;
+                if (device.equals(host) && isConnected()) return;
+                changeHost(device);
                 reconnectAttempts = 0;
                 rememberHost(device);
                 rememberMeta(device);
                 if (switchingTo != null && switchingTo.equals(device)) switchingTo = null;
                 post(STATE_CONNECTED, "已连接", nameOf(device));
-                main.postDelayed(HidManager.this::releaseAllInputs, 300);
+                releaseAllInputs();
                 enforcePreferredHost(device);
             } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
                 if (host != null && !host.equals(device)) return;
-                host = null;
+                changeHost(null);
                 if (switchingTo != null) return;
                 if (manualDisconnect) {
                     post(STATE_WAITING, "已断开", "点「切换」连回来");
@@ -349,7 +354,7 @@ public final class HidManager implements PadController.Output {
             if (switchingTo != null || (host != null && !host.equals(device))) return;
             Log.i(TAG, "virtual cable unplug " + nameOf(device));
             rememberHost(device);
-            host = null;
+            changeHost(null);
             if (manualDisconnect) {
                 post(STATE_WAITING, "已断开", "点「切换」连回来");
                 return;
@@ -575,15 +580,13 @@ public final class HidManager implements PadController.Output {
     /** Set while a manual switch is in flight, so the guard does not fight the user. */
     private volatile BluetoothDevice switchingTo;
     private final java.util.concurrent.atomic.AtomicInteger reconnectToken = new java.util.concurrent.atomic.AtomicInteger();
-    private int queuedButtons = -1;
-    private int queuedHat = -1;
     private long guardCooldownUntil;
     /**
      * The user pressed 「断开」 in the device list. Auto-reconnect, cold-start reconnect and the
      * prefer-host guard all stand down until the user connects again or the app restarts —
      * otherwise the link would be back within two seconds and the button would be pointless.
      */
-    private boolean manualDisconnect;
+    private volatile boolean manualDisconnect;
 
     public BluetoothDevice currentHost() {
         return host;
@@ -723,18 +726,13 @@ public final class HidManager implements PadController.Output {
      * the host, and every automatic reconnect path is muted until the user picks a device again.
      */
     public void disconnectCurrent() {
-        final BluetoothDevice current = host;
-        releaseAllInputs();
+        switchSerial.incrementAndGet();
+        reconnectToken.incrementAndGet();
         manualDisconnect = true;
         switchingTo = null;
         reconnectAttempts = 0;
         guardCooldownUntil = SystemClock.uptimeMillis() + 60_000L;
-        host = null;
-        try {
-            if (current != null && hid != null) hid.disconnect(current);
-        } catch (Exception e) {
-            Log.w(TAG, "disconnect failed", e);
-        }
+        detachCurrent();
         post(STATE_WAITING, "已断开", "点「切换」连回来");
     }
 
@@ -744,7 +742,7 @@ public final class HidManager implements PadController.Output {
      * not two links at once. No re-pairing is needed as long as both sides kept the bond.
      */
     public void switchTo(BluetoothDevice device) {
-        if (device == null) return;
+        if (device == null || LinkPolicy.inProgress(device, switchingTo)) return;
         if (bondStateOf(device) != BluetoothDevice.BOND_BONDED) {
             post(STATE_WAITING, "还没配对过", "请点「配对」，和这台设备配对一次");
             return;
@@ -753,27 +751,62 @@ public final class HidManager implements PadController.Output {
             post(STATE_WAITING, "HID 还没注册好", "请稍等一秒再试");
             return;
         }
-        releaseAllInputs();
+        if (LinkPolicy.alreadyConnected(device, host, isConnected())) {
+            reconnectToken.incrementAndGet();
+            switchingTo = null;
+            manualDisconnect = false;
+            setPreferredHost(device);
+            return;
+        }
         manualDisconnect = false;
         reconnectToken.incrementAndGet();
         switchingTo = device;
         reconnectAttempts = 0;
         setPreferredHost(device);
         post(STATE_WAITING, "正在切换设备", nameOf(device) + " · 大概 1–2 秒");
-        final BluetoothDevice current = host;
-        try {
-            if (current != null && !current.equals(device)) hid.disconnect(current);
-        } catch (Exception e) {
-            Log.w(TAG, "disconnect before switch failed", e);
-        }
-        main.postDelayed(() -> forceConnect(device, 1), 600);
+        detachCurrent();
+        int request = switchSerial.incrementAndGet();
+        main.postDelayed(() -> forceConnect(device, 1, request), 600);
     }
 
-    private void forceConnect(final BluetoothDevice device, final int attempt) {
-        if (switchingTo == null || !device.equals(switchingTo)) return;
+    /** Discard stale input, then release the old host on the serial sender before disconnecting. */
+    private void detachCurrent() {
+        BluetoothDevice previous = host;
+        BluetoothHidDevice proxy = hid;
+        byte[] neutral = new byte[stickAxisRz ? 9 : 7];
+        neutral[0] = (byte) encodeHat(neutralHat);
+        changeHost(null);
+        if (previous == null || proxy == null) return;
+        sendExecutor.execute(() -> {
+            if (previous.equals(host) || proxy != hid) return;
+            try {
+                proxy.sendReport(previous, HidConstants.REPORT_KEYBOARD, new byte[2]);
+                proxy.sendReport(previous, HidConstants.REPORT_MOUSE, new byte[4]);
+                proxy.sendReport(previous, HidConstants.REPORT_GAMEPAD, neutral);
+                proxy.sendReport(previous, HidConstants.REPORT_CONSUMER, new byte[2]);
+            } catch (RuntimeException e) {
+                Log.w(TAG, "release before disconnect failed", e);
+            }
+            try {
+                if (!previous.equals(host) && proxy == hid) proxy.disconnect(previous);
+            } catch (RuntimeException e) {
+                Log.w(TAG, "disconnect failed", e);
+            }
+        });
+    }
+
+    private final java.util.concurrent.atomic.AtomicInteger switchSerial = new java.util.concurrent.atomic.AtomicInteger();
+
+    private void forceConnect(final BluetoothDevice device, final int attempt, int request) {
+        if (!LinkPolicy.current(request, switchSerial.get(), switchingTo, device)) return;
         BluetoothHidDevice h = hid;
-        if (h == null || !appRegistered) return;
+        if (h == null || !appRegistered) {
+            switchingTo = null;
+            post(STATE_WAITING, "等待蓝牙服务", "请稍后重试");
+            return;
+        }
         if (host != null && host.equals(device)) {
+            post(STATE_CONNECTED, "已连接", nameOf(device));
             switchingTo = null;
             return;
         }
@@ -782,8 +815,9 @@ public final class HidManager implements PadController.Output {
         } catch (Exception e) {
             Log.w(TAG, "switch connect failed", e);
         }
+        if (!LinkPolicy.current(request, switchSerial.get(), switchingTo, device)) return;
         if (attempt <= 4) {
-            main.postDelayed(() -> forceConnect(device, attempt + 1), 3500);
+            main.postDelayed(() -> forceConnect(device, attempt + 1, request), 3500);
         } else {
             switchingTo = null;
             guardCooldownUntil = SystemClock.uptimeMillis() + GUARD_COOLDOWN_MS;
@@ -799,7 +833,7 @@ public final class HidManager implements PadController.Output {
         if (preferred == null || preferred.equals(connected)) return;
         if (bondStateOf(preferred) != BluetoothDevice.BOND_BONDED) return;
         main.postDelayed(() -> {
-            if (switchingTo != null) return;
+            if (switchingTo != null || manualDisconnect || !guardEnabled() || !preferred.equals(preferredHost())) return;
             if (host != null && host.equals(connected)) switchTo(preferred);
         }, 2000);
     }
@@ -840,6 +874,7 @@ public final class HidManager implements PadController.Output {
     public void releaseAllInputs() {
         keyboardRelease();
         mouseButtons(0);
+        consumerUp();
         try {
             // Full-length report: the gamepad report is hat(1) + buttons(2) + 4 axes, so a 3-byte
             // short form leaves the host's axes (and any host that caches the size) at the last value.
@@ -867,6 +902,27 @@ public final class HidManager implements PadController.Output {
         }
     }
 
+    // A new queue is also the connection identity, even if the same tablet reconnects.
+    private void changeHost(BluetoothDevice next) {
+        synchronized (pendingLock) {
+            synchronized (motionLock) {
+                if (host != null && host.equals(next)) return;
+                pendingX = pendingY = 0;
+                motionHost = null;
+                pointerHeld = false;
+                host = next;
+                reports = new ReportQueue();
+            }
+        }
+    }
+
+    private void afterInput(Runnable action, long delay) {
+        ReportQueue owner = reports;
+        main.postDelayed(() -> {
+            if (owner == reports && isConnected()) action.run();
+        }, delay);
+    }
+
     private void post(int newState, String title, String detail) {
         Log.i(TAG, "state=" + newState + " | " + title + " | " + detail);
         state = newState;
@@ -887,7 +943,7 @@ public final class HidManager implements PadController.Output {
         byte[] payload=wheel ? new byte[]{0,0,0,(byte)value} : new byte[]{0,(byte)value};
         boolean queued=send(id,payload,true);
         if (!queued) Log.i("PhoneKB-Remote","page skipped: disconnected");
-        else if (!wheel) main.postDelayed(this::keyboardRelease,26);
+        else if (!wheel) afterInput(this::keyboardRelease,26);
     }
 
     private boolean send(int reportId, byte[] data) {
@@ -895,6 +951,7 @@ public final class HidManager implements PadController.Output {
     }
 
     private boolean send(int reportId, byte[] data, boolean remote) {
+        ReportQueue owner = reports;
         BluetoothDevice d = host;
         BluetoothHidDevice h = hid;
         if (d == null || h == null || state != STATE_CONNECTED) {
@@ -909,6 +966,7 @@ public final class HidManager implements PadController.Output {
                 Log.i("PhoneKB-HID", "submit id=" + reportId + " t=" + submitAt + " mask=" + maskOf(data));
             }
             sendExecutor.execute(() -> {
+                if (owner != reports || d != host || h != hid) return;
                 boolean ok = false;
                 try {
                     ok = h.sendReport(d, reportId, data);
@@ -925,26 +983,9 @@ public final class HidManager implements PadController.Output {
             return true;
         }
         synchronized (pendingLock) {
-            boolean buttonEdge = false;
-            if (reportId == HidConstants.REPORT_GAMEPAD && data.length >= 3) {
-                int buttons = (data[1] & 255) | ((data[2] & 255) << 8);
-                buttonEdge = queuedButtons != buttons || queuedHat != data[0];
-                queuedButtons = buttons;
-                queuedHat = data[0];
-                if (buttonEdge) pendingReports.remove(reportId);
-            }
-            // Wheel deltas and button edges are events. Replacing them with the newest
-            // mouse packet can lose a notch or overwrite a press with its release.
-            if (buttonEdge || reportId == HidConstants.REPORT_MOUSE || reportId == HidConstants.REPORT_KEYBOARD || reportId == HidConstants.REPORT_CONSUMER) {
-                while (edgeReports.size() >= EDGE_QUEUE_MAX) edgeReports.pollFirst();
-                edgeReports.addLast(new EdgeReport(reportId, data, remote));
-            } else {
-                pendingReports.put(reportId, data);
-            }
-            if (!flushQueued) {
-                flushQueued = true;
-                sendExecutor.execute(this::flushPending);
-            }
+            if (owner != reports || d != host || h != hid) return false;
+            if (owner.offer(reportId, data, remote)) dropCount++;
+            if (!stickTimer || owner.hasEdges()) requestFlush();
         }
         if (timingLog) {
             Log.i("PhoneKB-HID", "submit id=" + reportId + " t=" + submitAt + " mask=" + maskOf(data)
@@ -959,77 +1000,34 @@ public final class HidManager implements PadController.Output {
     }
 
     /** One queued keyboard / consumer payload; edges must be delivered in the order they happened. */
-    private static final class EdgeReport {
-        final int id;
-        final byte[] data;
-
-        final boolean remote;
-        EdgeReport(int id, byte[] data, boolean remote) {
-            this.remote=remote;
-            this.id = id;
-            this.data = data;
-        }
-    }
-
-    /**
-     * Drains {@link #edgeReports} in order and {@link #pendingReports} newest state first, retrying
-     * a failed hand-off a few times.
-     * A dropped report used to mean a lost button press; retrying (and letting a newer state replace
-     * an older one) keeps taps reliable without piling up a queue.
-     */
     private void flushPending() {
-        BluetoothDevice d = host;
-        BluetoothHidDevice h = hid;
         while (true) {
-            int reportId;
-            byte[] data;
-            boolean remote=false;
+            final BluetoothDevice d;
+            final BluetoothHidDevice h;
+            final ReportQueue owner;
+            final ReportQueue.Packet packet;
             synchronized (pendingLock) {
-                EdgeReport edge = edgeReports.pollFirst();
-                if (edge != null) {
-                    reportId = edge.id;
-                    data = edge.data;
-                    remote=edge.remote;
-                } else {
-                    if (pendingReports.isEmpty()) {
-                        flushQueued = false;
-                        return;
-                    }
-                    if (pendingReports.containsKey(HidConstants.REPORT_GAMEPAD)) {
-                        long due = lastGamepadSentAt + MIN_GAMEPAD_GAP_MS;
-                        if (due > SystemClock.uptimeMillis()) {
-                            if (!stickTimer) stickTimer = mouseHandler().postAtTime(wakeStick, due);
-                            if (stickTimer) {
-                                flushQueued = false;
-                                return;
-                            }
-                        }
-                        reportId = HidConstants.REPORT_GAMEPAD;
-                    } else {
-                        reportId = pendingReports.keySet().iterator().next();
-                    }
-                    data = pendingReports.remove(reportId);
-                }
-            }
-            if (reportId == HidConstants.REPORT_GAMEPAD) {
-                lastGamepadSentAt = SystemClock.uptimeMillis();
-            }
-            if (d == null || h == null || state != STATE_CONNECTED) {
+                owner = reports;
                 d = host;
                 h = hid;
-                if (d == null || h == null || state != STATE_CONNECTED) {
-                    dropCount++;
-                    synchronized (pendingLock) {
-                        pendingReports.clear();
-                        edgeReports.clear();
-                        queuedButtons = queuedHat = -1;
-                        flushQueued = false;
-                    }
+                long now = SystemClock.uptimeMillis();
+                long due = owner.due(MIN_GAMEPAD_GAP_MS);
+                if (due > now && !stickTimer) {
+                    stickTimer = mouseHandler().postAtTime(wakeStick, due);
+                }
+                if (owner.empty() || (due > now && stickTimer)) {
+                    flushQueued = false;
                     return;
                 }
+                packet = owner.poll(now);
             }
+            if (h == null || d == null) continue;
+            int reportId = packet.id;
+            byte[] data = packet.data;
+            boolean remote = packet.remote;
             boolean ok = false;
             for (int attempt = 0; attempt < 3 && !ok; attempt++) {
+                if (owner != reports || d != host || h != hid) break;
                 try {
                     ok = h.sendReport(d, reportId, data);
                 } catch (Exception e) {
@@ -1093,13 +1091,13 @@ public final class HidManager implements PadController.Output {
     /** Tap a single key (down, then release shortly after). */
     public void tapKey(int modifiers, int usage) {
         keyboardPress(modifiers, usage);
-        main.postDelayed(this::keyboardRelease, 26);
+        afterInput(this::keyboardRelease, 26);
     }
 
     /** Tap a shortcut such as Ctrl+C: hold slightly longer so hosts register the combo. */
     public void tapCombo(int modifiers, int usage) {
         keyboardPress(modifiers, usage);
-        main.postDelayed(this::keyboardRelease, 45);
+        afterInput(this::keyboardRelease, 45);
     }
 
     // ------------------------------------------------------------------- mouse
@@ -1112,7 +1110,7 @@ public final class HidManager implements PadController.Output {
 
     public void mouseClick(int buttons) {
         mouseButtons(buttons);
-        main.postDelayed(() -> mouseButtons(0), 30);
+        afterInput(() -> mouseButtons(0), 30);
     }
 
     /**
@@ -1169,11 +1167,13 @@ public final class HidManager implements PadController.Output {
     // Only runs on the serial HID executor. Snapshot as late as possible and
     // release the lock before calling Bluetooth, which can block under load.
     private void flushMouseMove() {
+        final ReportQueue owner;
         final BluetoothDevice target;
         final BluetoothHidDevice proxy;
         final int totalX, totalY;
         final long touchAt, started;
         synchronized (motionLock) {
+            owner = reports;
             totalX = pendingX;
             totalY = pendingY;
             pendingX = pendingY = 0;
@@ -1191,7 +1191,7 @@ public final class HidManager implements PadController.Output {
         try {
             for (int n=parts; n>0; n--) {
                 int x = dx/n, y = dy/n;
-                if (target != host || state != STATE_CONNECTED) return;
+                if (owner != reports || target != host || state != STATE_CONNECTED) return;
                 if (!proxy.sendReport(target, HidConstants.REPORT_MOUSE,
                         new byte[]{0,(byte)x,(byte)y,0})) {
                     dropCount++;
@@ -1235,13 +1235,13 @@ public final class HidManager implements PadController.Output {
             remaining -= chunk;
             final int amount = dir > 0 ? chunk : -chunk;
             if (delay == 0) mouseWheel(amount);
-            else main.postDelayed(() -> mouseWheel(amount), delay);
+            else afterInput(() -> mouseWheel(amount), delay);
             delay += 16;
         }
     }
 
     /** Guards {@link #pointerHoldStart(int, int)} against being started twice from a double tap. */
-    private boolean pointerHeld;
+    private volatile boolean pointerHeld;
 
     /**
      * Long-press gesture on the host screen (Douyin style "hold for 2x speed").
@@ -1252,6 +1252,7 @@ public final class HidManager implements PadController.Output {
      * can never overtake the moves.
      */
     public void pointerHoldStart(final int parkX, final int parkY) {
+        final ReportQueue owner = reports;
         final BluetoothDevice d = host;
         final BluetoothHidDevice h = hid;
         if (d == null || h == null || state != STATE_CONNECTED) return;
@@ -1259,15 +1260,16 @@ public final class HidManager implements PadController.Output {
         pointerHeld = true;
         sendExecutor.execute(() -> {
             try {
-                sendMouseMove(h, d, -2400, -2400);
+                sendMouseMove(owner, h, d, -2400, -2400);
                 sleepQuietly(6);
-                sendMouseMove(h, d, parkX, parkY);
+                sendMouseMove(owner, h, d, parkX, parkY);
                 sleepQuietly(10);
+                if (owner != reports || !pointerHeld) return;
                 byte[] r = new byte[4];
                 r[0] = 0x01;
                 h.sendReport(d, HidConstants.REPORT_MOUSE, r);
             } catch (Exception e) {
-                pointerHeld = false;
+                if (owner == reports) pointerHeld = false;
                 Log.w(TAG, "pointer hold start failed", e);
             }
         });
@@ -1282,9 +1284,10 @@ public final class HidManager implements PadController.Output {
     }
 
     /** Blocking chunked mouse move; only valid on the send thread. */
-    private void sendMouseMove(BluetoothHidDevice h, BluetoothDevice d, int dx, int dy)
+    private void sendMouseMove(ReportQueue owner, BluetoothHidDevice h, BluetoothDevice d, int dx, int dy)
             throws Exception {
         while (dx != 0 || dy != 0) {
+            if (owner != reports || !pointerHeld) return;
             int sx = clamp(dx);
             int sy = clamp(dy);
             byte[] r = new byte[4];
@@ -1320,7 +1323,7 @@ public final class HidManager implements PadController.Output {
         r[0] = (byte) (usage & 0xFF);
         r[1] = (byte) ((usage >> 8) & 0xFF);
         send(HidConstants.REPORT_CONSUMER, r);
-        main.postDelayed(() -> send(HidConstants.REPORT_CONSUMER, new byte[2]), 35);
+        afterInput(() -> send(HidConstants.REPORT_CONSUMER, new byte[2]), 35);
     }
 
     // ----------------------------------------------------------------- gamepad

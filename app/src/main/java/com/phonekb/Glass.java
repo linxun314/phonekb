@@ -38,6 +38,20 @@ final class Glass {
         };
     }
 
+    private final Shader pearl = new LinearGradient(0,0,1,0,0x99ffffff,0x44f4f6ff,Shader.TileMode.CLAMP);
+    private final Shader pressed = new LinearGradient(0,0,1,0,0x99c6bfff,0xbbe3ddff,Shader.TileMode.CLAMP);
+
+    // Map a unit horizontal gradient to the diagonal without per-frame trigonometry.
+    private final float[] diagonal = {1,0,0,0,1,0,0,0,1};
+    private float[] panelTransform(float w,float h,float x,float y) {
+        diagonal[0] = diagonal[4] = w;
+        diagonal[1] = -h;
+        diagonal[3] = h;
+        diagonal[2] = x;
+        diagonal[5] = y;
+        return diagonal;
+    }
+
     void panel(Canvas c, RectF box, float radius, boolean down) {
         if (box.isEmpty()) return;
         paint.setStyle(Paint.Style.FILL);
@@ -49,8 +63,11 @@ final class Glass {
             c.drawRoundRect(shadow,radius+inset,radius+inset,paint);
         }
         paint.setAlpha(255);
-        paint.setShader(new LinearGradient(box.left,box.top,box.right,box.bottom,
-                down ? 0x99c6bfff : 0x99ffffff, down ? 0xbbe3ddff : 0x44f4f6ff,Shader.TileMode.CLAMP));
+        Shader face = down ? pressed : pearl;
+        float w = box.width(), h = box.height();
+        transform.setValues(panelTransform(w,h,box.left,box.top));
+        face.setLocalMatrix(transform);
+        paint.setShader(face);
         c.drawRoundRect(box,radius,radius,paint);
         paint.setShader(null);
         paint.setStyle(Paint.Style.STROKE);
