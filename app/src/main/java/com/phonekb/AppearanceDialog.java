@@ -10,18 +10,9 @@ import java.util.function.Consumer;
 final class AppearanceDialog {
     private AppearanceDialog() {}
 
-    static void show(Activity a, Consumer<Finish> choose) {
-        LinearLayout box = new LinearLayout(a);
-        box.setOrientation(LinearLayout.VERTICAL);
-        int pad=Ui.dpi(a,14);
-        box.setPadding(pad,0,pad,pad);
-        SettingsRows.addSettingsLabel(box,"外观主题");
-        LinearLayout cards = new LinearLayout(a);
+    static void addCards(Activity a,LinearLayout box, Consumer<Finish> choose) {
+        LinearLayout cards=new LinearLayout(a);
         box.addView(cards);
-        ScrollView scroll=new ScrollView(a);
-        scroll.addView(box);
-        AlertDialog dialog = new AlertDialog.Builder(a).setTitle("外观与反馈")
-                .setView(scroll).setPositiveButton("完成",null).create();
         for (Finish f: Finish.values()) {
             LinearLayout card=new LinearLayout(a);
             card.setOrientation(LinearLayout.VERTICAL);
@@ -41,17 +32,11 @@ final class AppearanceDialog {
             card.addView(name,new LinearLayout.LayoutParams(-1,Ui.dpi(a,48)));
             card.setOnClickListener(v -> {
                 if (Ui.finish==f) return;
-                dialog.dismiss();
                 choose.accept(f);
-                show(a,choose);
             });
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0,-2,1f);
             if(f==Finish.WOOD) lp.leftMargin=Ui.dpi(a,10);
             cards.addView(card,lp);
         }
-        SettingsRows.addSettingsLabel(box,"触控板滚轮震动");
-        SettingsRows.addSettingsChoice(box,new String[]{"关闭","开启"},
-                PointerSettings.stripHaptic()?1:0,i->PointerSettings.setStripHaptic(a,i==1));
-        dialog.show();
     }
 }

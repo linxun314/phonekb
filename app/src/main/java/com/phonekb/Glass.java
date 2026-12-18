@@ -52,6 +52,22 @@ final class Glass {
         c.drawRoundRect(box,radius,radius,paint);
     }
 
+    void track(Canvas c,RectF area) {
+        panel(c,area,(Ui.wood()?22:12)*d,false);
+        paint.setStrokeWidth(1.25f*d);
+        paint.setColor(Ui.TEXT_DIM);
+        paint.setAlpha(116);
+        for(int i=0;i<4;i++) {
+            c.save();
+            c.translate(i%2==0?area.left:area.right,i<2?area.top:area.bottom);
+            c.scale(i%2==0?1:-1,i<2?1:-1);
+            c.drawLine(14*d,14*d,25*d,14*d,paint);
+            c.drawLine(14*d,14*d,14*d,25*d,paint);
+            c.restore();
+        }
+        paint.setAlpha(255);
+    }
+
     private final RectF discBounds = new RectF();
     private final Shader ivory = gradient(0xffffffff, Ui.SURFACE, Ui.SURFACE_2);
     private final Shader accentFace = gradient(Ui.wood()?0xffa67453:0xffdc4931, Ui.ACCENT, Ui.wood()?0xff533421:0xff941d10);

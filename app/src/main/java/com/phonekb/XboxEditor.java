@@ -129,9 +129,13 @@ final class XboxEditor {
             for (int i=0;i<slots.length;i++) {
                 RectF r=slots[i];
                 if (r.isEmpty()) continue;
+                pen.setStrokeWidth(moving(i)?2.5f:1);
+                pen.setAlpha(drag<0 || moving(i)?255:70);
                 if (i<2 || i>=9) c.drawCircle(r.centerX(),r.centerY(),r.width()/2,pen);
                 else c.drawRoundRect(r,8,8,pen);
             }
+            pen.setAlpha(255);
+            pen.setStrokeWidth(1.4f);
             if (drag>=0 && guideX>=0) c.drawLine(guideX,0,guideX,height,pen);
             if (drag>=0 && guideY>=0) c.drawLine(0,guideY,width,guideY,pen);
         }

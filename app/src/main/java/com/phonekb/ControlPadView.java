@@ -273,9 +273,9 @@ public class ControlPadView extends View {
 
     @Override protected void onDraw(Canvas c) {
         super.onDraw(c);
-        if (portraitPage) glass.panel(c, surface, 30 * unit, false);
+        if (portraitPage || padOnly) glass.track(c,surface);
         if ((portraitPage || padOnly) && dots.length > 0) {
-            frost.setColor(0x48493d30);
+            frost.setColor(0x24493d30);
             frost.setStrokeWidth(1.2f * unit);
             frost.setStrokeCap(Paint.Cap.ROUND);
             c.drawPoints(dots, frost);

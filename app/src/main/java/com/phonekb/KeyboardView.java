@@ -104,6 +104,7 @@ public class KeyboardView extends View {
     private Runnable touchpadAction;
     private Listener layoutListener;
     private int backgroundColor = Ui.BG;
+    private final RectF toolbarBox=new RectF();
     private int layout = LAYOUT_PHONE;
     private int page = PAGE_LETTERS;
     private final float pad;
@@ -647,7 +648,8 @@ public class KeyboardView extends View {
     protected void onDraw(Canvas canvas) {
         canvas.drawColor(backgroundColor);
         if (!toolbar.isEmpty()) {
-            canvas.drawRoundRect(0,pad,getWidth(),pad+toolbarH,toolbarRadius,toolbarRadius,chipPaint);
+            toolbarBox.set(0,pad,getWidth(),pad+toolbarH);
+            glass.panel(canvas,toolbarBox,6*getResources().getDisplayMetrics().density,false);
             for (Key k : toolbar) {
                 boolean flash = k == flashChip || (k.type == TYPE_MOD && (latchMods & k.modBit) != 0);
                 if (flash) canvas.drawRoundRect(k.rect, toolbarRadius, toolbarRadius,chipFlashPaint);

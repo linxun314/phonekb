@@ -160,6 +160,8 @@ public class TwoHandView extends View {
         float boardW = right - left;
         float boardH = bottom - top;
         if (boardW <= 0 || boardH <= 0) return;
+        boolean split=boardW >= Ui.dp(getContext(),222) && boardH >= Ui.dp(getContext(),162);
+        if (split) rows=3;
         float rowH = (boardH - gap * (rows - 1)) / rows;
         // rows are laid out top -> bottom as arrays of buttons
         int[][] rowsDef = shortcuts ? new int[][]{{0,1,2},{3,4,5},{6,7,11},{8,9,10}} : new int[][]{
@@ -168,12 +170,17 @@ public class TwoHandView extends View {
                 {B_BACK, B_HOME, B_RECENTS},
                 {B_NUMPAD, B_KEYBOARD, B_SWITCH}
         };
+        if (split) rowsDef=shortcuts
+                ? new int[][]{{0,1,5,6},{2,3,7,11},{4,8,9,10}}
+                : new int[][]{{B_VOL_UP,B_VOL_DOWN,B_MUTE,B_SWITCH},
+                    {B_PREV,B_NEXT,B_PLAY,B_NUMPAD},{B_BACK,B_HOME,B_RECENTS,B_KEYBOARD}};
+        float centerGap=split ? Math.min(boardW*.06f,Ui.dp(getContext(),26)) : 0;
         for (int row = 0; row < rowsDef.length; row++) {
             int[] def = rowsDef[row];
             float rowTop = top + row * (rowH + gap);
-            float cellW = (boardW - gap * (def.length - 1)) / def.length;
+            float cellW = (boardW - centerGap - gap * (def.length - 1)) / def.length;
             for (int col = 0; col < def.length; col++) {
-                float cellLeft = left + col * (cellW + gap);
+                float cellLeft = left + col * (cellW + gap) + (col>=2 ? centerGap : 0);
                 buttons[def[col]].set(cellLeft, rowTop, cellLeft + cellW, rowTop + rowH);
             }
         }
@@ -185,7 +192,7 @@ public class TwoHandView extends View {
     protected void onDraw(Canvas canvas) {
         super.onDraw(canvas);
         Paint icon = hid.isConnected() ? iconPaint : iconDimPaint;
-        glass.panel(canvas, padRect, cardRadius, false);
+        glass.track(canvas,padRect);
         Ui.textCenter(canvas, "触控区", padRect.centerX(), padRect.centerY() - Ui.dp(getContext(), 14), hintPaint);
         Ui.textCenter(canvas, "单指移动 · 点击=左键 · 双指滚动", padRect.centerX(),
                 padRect.centerY() + Ui.dp(getContext(), 14), hintPaint);

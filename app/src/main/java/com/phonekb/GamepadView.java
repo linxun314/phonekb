@@ -1110,7 +1110,7 @@ public final class GamepadView extends View {
             c.rotate(45);
         }
         if (!fastMode) {
-            satin.setColor(0xffffb343);
+            satin.setColor(Ui.ACCENT);
             satin.setStrokeWidth(.014f);
             c.save();
             c.rotate(-76);
@@ -1123,7 +1123,7 @@ public final class GamepadView extends View {
         c.translate(horizontal*.29f/127,vertical*.29f/127);
         satin.setColor(0xff06070a);
         c.drawCircle(0,.047f,.76f,satin);
-        satin.setColor(0xffa2a4aa);
+        satin.setColor(Ui.wood()?0xffc9ac86:0xffbd432a);
         c.drawCircle(0,0,.74f,satin);
         satin.setShader(finish);
         c.drawCircle(0,0,.72f,satin);
@@ -1151,7 +1151,7 @@ public final class GamepadView extends View {
         c.scale(hw,hh);
         satin.setColor(0xff08090b);
         c.drawRoundRect(-1,-.99f,1,1.07f,rad,rad,satin);
-        satin.setColor(btn.pressed ? Ui.ACCENT : 0xff909197);
+        satin.setColor(btn.pressed ? Ui.ACCENT : Ui.TEXT_DIM);
         c.drawRoundRect(-.98f,-.96f,.98f,.96f,rad,rad,satin);
         satin.setColor(0xff131519);
         if (!btn.pressed) satin.setShader(face && !Ui.wood() ? finish : ceramic);
@@ -2077,7 +2077,7 @@ public final class GamepadView extends View {
             lp.copyFrom(w.getAttributes());
             lp.width = dpi(land ? 392 : 330);
             int screenH = getResources().getDisplayMetrics().heightPixels;
-            lp.height = land ? Math.round(screenH * 0.86f) : WindowManager.LayoutParams.WRAP_CONTENT;
+            lp.height = land ? Math.round(screenH * 0.96f) : WindowManager.LayoutParams.WRAP_CONTENT;
             w.setAttributes(lp);
         }
         dialog.show();
@@ -2437,7 +2437,8 @@ public final class GamepadView extends View {
         Window window = dialog.getWindow();
         if (window != null) {
             window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
-            window.setDimAmount(0.45f);
+            window.setDimAmount(0.28f);
+            if (land) window.setGravity(Gravity.END);
             window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
             WindowManager.LayoutParams lp = new WindowManager.LayoutParams();
             lp.copyFrom(window.getAttributes());
@@ -2445,7 +2446,7 @@ public final class GamepadView extends View {
             // Landscape is only ~393dp tall: bound the window so the content scrolls instead of
             // being clipped by the screen edge.
             int screenH = getResources().getDisplayMetrics().heightPixels;
-            lp.height = land ? Math.round(screenH * 0.86f) : WindowManager.LayoutParams.WRAP_CONTENT;
+            lp.height = land ? Math.round(screenH * 0.96f) : WindowManager.LayoutParams.WRAP_CONTENT;
             window.setAttributes(lp);
         }
         dialog.show();

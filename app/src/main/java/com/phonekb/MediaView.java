@@ -221,41 +221,22 @@ public class MediaView extends View {
         Icons.draw(c, icon, glyph, paint);
     }
 
-    private void drawMeters(Canvas c,float x,float y,float r) {
-        for(int side=-1;side<=1;side+=2) {
-            c.save();
-            c.translate(x+side*.27f*r,y-.16f*r);
-            stroke.setColor(Ui.TEXT);
-            stroke.setStrokeWidth(unit);
-            c.drawRoundRect(-.245f*r,-.28f*r,.245f*r,.015f*r,3*unit,3*unit,stroke);
-            c.rotate(-45);
-            for(int k=0;k<=10;k++) {
-                c.drawLine(0,-.24f*r,0,-.19f*r,stroke);
-                c.rotate(9);
-            }
-            c.rotate(side*24-54);
-            c.drawLine(0,0,0,-.215f*r,stroke);
-            c.restore();
-        }
-    }
-
     @Override protected void onDraw(Canvas c) {
         super.onDraw(c);
         RectF play = barAreas[BAR_PLAY];
-        float radius = Math.min(play.width(), play.height()) * .45f;
+        float radius = Math.min(play.width(), play.height()) * .48f;
         float y = play.centerY();
         if (toolpadRow) symbol(c, toolpadRect, Icons.PAD, 36, pressedToolpad ? active : ink);
         for (int i = 0; i < BAR_COUNT; i++) {
             float x = barAreas[i].centerX();
             float r = i == BAR_PLAY ? radius : Math.min(barAreas[i].width() * .44f, radius * .61f);
             if (i == BAR_PLAY) glass.dial(c,x,y,r,pressedBar == i);
-            else glass.disc(c,x,y,r,pressedBar == i);
+            else if (Ui.wood() || pressedBar==i) glass.disc(c,x,y,r,pressedBar == i);
             float s = r * (i == BAR_PLAY ? .43f : .62f);
             float cy=y;
             if (i==BAR_PLAY && Ui.wood() && r>=54*unit) {
-                drawMeters(c,x,y,r);
-                cy+=.23f*r;
-                s=.26f*r;
+                glass.disc(c,x,y,r*.39f,pressedBar==i);
+                s=.25f*r;
             }
             glyph.set(x-s, cy-s, x+s, cy+s);
             Icons.draw(c, i == BAR_PLAY ? Icons.PLAY : i == BAR_PREV ? Icons.PREV : Icons.NEXT, glyph, i == BAR_PLAY ? active : ink);

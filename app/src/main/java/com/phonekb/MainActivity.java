@@ -142,29 +142,54 @@ public class MainActivity extends Activity {
 
     private void remoteOptions(boolean previewVideo) {
         SharedPreferences p=getSharedPreferences(VolumeRemoteService.PREFS,MODE_PRIVATE);
-        LinearLayout box=new LinearLayout(this);
-        box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(dp(20),dp(8),dp(20),dp(8));
+        ControlPage remote=new ControlPage(this,"息屏遥控");
+        LinearLayout box=remote.body;
+        remote.section("音量键操作");
+        TextView hint=plainText("",16,Ui.TEXT);
+        hint.setBackground(Ui.rounded(this,Ui.SURFACE,16));
+        box.addView(hint,-1,dp(76));
+        remote.section("翻页方式");
         android.widget.Spinner mode=new android.widget.Spinner(this);
         mode.setAdapter(new android.widget.ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,
-                new String[]{"上下方向键","Page Up / Page Down","鼠标滚轮","左右方向键","短视频模式"}));
-        mode.setSelection(previewVideo ? VideoScroll.MODE : p.getInt("mode",0));
+                new String[]{"上下方向键","Page Up / Page Down","鼠标滚轮","左右方向键"}));
+        int initial=previewVideo ? VideoScroll.MODE : p.getInt("mode",0);
+        mode.setSelection(initial==VideoScroll.MODE?0:initial);
+        android.widget.RadioGroup tabs=new android.widget.RadioGroup(this);
+        tabs.setOrientation(LinearLayout.HORIZONTAL);
+        for(String label:new String[]{"阅读","短视频"}) {
+            android.widget.RadioButton option=new android.widget.RadioButton(this);
+            option.setId(View.generateViewId());
+            option.setText(label);
+            option.setTextColor(Ui.TEXT);
+            option.setButtonTintList(android.content.res.ColorStateList.valueOf(Ui.ACCENT));
+            tabs.addView(option,new LinearLayout.LayoutParams(0,dp(52),1));
+        }
+        tabs.check(tabs.getChildAt(initial==VideoScroll.MODE?1:0).getId());
+        box.addView(tabs);
+        mode.setVisibility(initial==VideoScroll.MODE?View.GONE:View.VISIBLE);
         box.addView(mode,-1,dp(52));
         android.widget.Spinner strength=new android.widget.Spinner(this);
         strength.setAdapter(new android.widget.ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,
                 new String[]{"滑动力度 · 轻度","滑动力度 · 标准","滑动力度 · 强力"}));
         strength.setSelection(p.getInt("video_strength",1));
-        strength.setVisibility(mode.getSelectedItemPosition()==VideoScroll.MODE?View.VISIBLE:View.GONE);
+        strength.setVisibility(tabs.getCheckedRadioButtonId()==tabs.getChildAt(1).getId()?View.VISIBLE:View.GONE);
         box.addView(strength,-1,dp(48));
-        mode.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() {
-            public void onItemSelected(android.widget.AdapterView<?> parent,View v,int index,long id) {
-                strength.setVisibility(index==VideoScroll.MODE?View.VISIBLE:View.GONE);
-            }
-            public void onNothingSelected(android.widget.AdapterView<?> parent) {}
+        android.widget.Switch reverse=new android.widget.Switch(this);
+        Runnable describe=()->{
+            boolean video=tabs.getCheckedRadioButtonId()==tabs.getChildAt(1).getId();
+            String up=video?"上一条":"上一页", down=video?"下一条":"下一页";
+            hint.setText("＋   "+(reverse.isChecked()?down:up)+"       ｜       −   "+(reverse.isChecked()?up:down));
+        };
+        reverse.setOnCheckedChangeListener((v,on)->describe.run());
+        describe.run();
+        tabs.setOnCheckedChangeListener((group,id)->{
+            boolean video=group.getChildAt(1).getId()==id;
+            mode.setVisibility(video?View.GONE:View.VISIBLE);
+            strength.setVisibility(video?View.VISIBLE:View.GONE);
+            describe.run();
         });
-        android.widget.CheckBox reverse=new android.widget.CheckBox(this);
-        android.widget.CheckBox repeat=new android.widget.CheckBox(this);
-        android.widget.CheckBox vibrate=new android.widget.CheckBox(this);
+        android.widget.Switch repeat=new android.widget.Switch(this);
+        android.widget.Switch vibrate=new android.widget.Switch(this);
         reverse.setText("反转音量键方向");
         reverse.setChecked(p.getBoolean("reverse",false));
         repeat.setText("长按连续翻页");
@@ -182,22 +207,23 @@ public class MainActivity extends Activity {
         repeat.setOnCheckedChangeListener((button,checked)->speed.setEnabled(checked));
         box.addView(speed,-1,dp(48));
         box.addView(vibrate,-1,dp(48));
-        ScrollView scroll=new ScrollView(this);
-        scroll.addView(box);
-        new AlertDialog.Builder(this).setTitle("息屏遥控").setView(scroll)
-                .setNegativeButton("取消",null).setPositiveButton("保存",(dialog,which)->
-                        p.edit().putInt("mode",mode.getSelectedItemPosition())
+        remote.section("保存后，点主界面顶部的「息屏遥控」启用");
+        remote.row(Icons.BACK,"保存并返回",()->{
+                        p.edit().putInt("mode",tabs.getCheckedRadioButtonId()==tabs.getChildAt(1).getId()?VideoScroll.MODE:mode.getSelectedItemPosition())
                         .putInt("video_strength",strength.getSelectedItemPosition())
                         .putBoolean("reverse",reverse.isChecked()).putBoolean("repeat",repeat.isChecked())
                         .putBoolean("vibrate",vibrate.isChecked())
-                        .putInt("interval",times[speed.getSelectedItemPosition()]).apply()).show();
+                        .putInt("interval",times[speed.getSelectedItemPosition()]).apply();
+            remote.dialog.dismiss();
+        });
+        remote.show();
     }
 
     private ModePanel modePanel;
     private LinearLayout keyboardUpper;
     private TextView padOptions;
     private LinearLayout root;
-    private TextView more;
+    private IconView more;
     private Community community;
     private final TextView[] tabs = new TextView[TAB_NAMES.length];
     private TextView footer;
@@ -430,7 +456,7 @@ public class MainActivity extends Activity {
         }
 
         footer = new TextView(this);
-        footer.setText("PhoneKB v2.0.0-beta.4 · 蓝牙 HID · 平板 / 电脑 · 键盘 / 触控板 / 媒体 / 手柄 / 双手");
+        footer.setText("PhoneKB v3.0.0-beta.1 · 蓝牙 HID · 平板 / 电脑 · 键盘 / 触控板 / 媒体 / 手柄 / 双手");
         footer.setTextColor(Ui.TEXT_DIM);
         footer.setTextSize(11);
         footer.setGravity(Gravity.CENTER);
@@ -566,35 +592,16 @@ public class MainActivity extends Activity {
         PowerButtonView power = new PowerButtonView(this);
         power.setListener(() -> hid.tapConsumer(HidConstants.CONSUMER_POWER));
         bar.addView(power, hit, hit);
-        more = plainText("⋯", 24, Ui.TEXT);
-        more.setSingleLine();
-        more.setContentDescription("更多");
+        more = new IconView(this,Icons.SETTINGS,Ui.TEXT);
+        more.setInset(.15f);
+        more.setContentDescription("设置");
         more.setOnClickListener(this::showActions);
         bar.addView(more, hit, hit);
         refreshSwapPill();
     }
 
     private void showActions(View anchor) {
-        PopupMenu menu = new PopupMenu(this, anchor);
-        String[] items = {hid.isConnected() ? "配对新设备" : "开始配对",
-                pcMode ? "切换到平板模式" : "切换到电脑模式", "重新连接", "设置",
-                "使用说明", "问题反馈", "版本与更新"};
-        for (int i = 0; i < items.length; i++) menu.getMenu().add(0, i+1, i, items[i]);
-        if (hid.isConnected()) menu.getMenu().findItem(3).setVisible(false);
-        menu.setOnMenuItemClickListener(item -> {
-            switch (item.getItemId()) {
-
-                case 1: beginPairing(); break;
-                case 2: setPcMode(!pcMode); break;
-                case 3: retryIfError.run(); break;
-                case 4: showMoreSettingsDialog(); break;
-                case 5: showHelpDialog(); break;
-                case 6: community.feedback(TAB_NAMES[currentTab], pcMode); break;
-                case 7: community.settings(); break;
-            }
-            return true;
-        });
-        menu.show();
+        showMoreSettingsDialog();
     }
 
     private TextView plainText(String text, float sp, int color) {
@@ -799,6 +806,8 @@ public class MainActivity extends Activity {
 
         FrameLayout blankFrame = new FrameLayout(this);
         page.blank = blankFrame;
+        TextView expand=plainText("双击横条恢复全高",13,Ui.TEXT_DIM);
+        blankFrame.addView(expand,new FrameLayout.LayoutParams(-1,dp(48),Gravity.BOTTOM));
         page.column.addView(blankFrame, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f - page.share));
 
@@ -1373,115 +1382,145 @@ public class MainActivity extends Activity {
     }
 
     private void showMoreSettingsDialog() {
-        LinearLayout box = new LinearLayout(this);
-        box.setOrientation(LinearLayout.VERTICAL);
-        int side = Ui.dpi(this, 18);
-        box.setPadding(side, Ui.dpi(this, 6), side, 0);
-
-        TextView appearance = plainText("外观与反馈    ·    " + Ui.finish.title + "    ›",16,Ui.ACCENT);
-        appearance.setBackground(Ui.rounded(this,Ui.SURFACE_2,12));
-        box.addView(appearance,new LinearLayout.LayoutParams(-1,dp(56)));
-        SettingsRows.addSettingsLabel(box, "设备类型（键盘发到哪台设备）");
-        SettingsRows.addSettingsChoice(box, new String[]{"平板（Android）", "电脑（Windows）"},
-                pcMode ? 1 : 0,
-                index -> setPcMode(index == 1));
-
-        SettingsRows.addSettingsLabel(box, "指针点击方式");
-        SettingsRows.addSettingsChoice(box, new String[]{"抬手点击（默认）", "按下即点"},
-                PointerSettings.clickDown() ? 1 : 0,
-                index -> PointerSettings.setClickDown(this, index == 1));
-
-        SettingsRows.addSettingsLabel(box, "指针上报节奏（越小越跟手，越大越省蓝牙）");
-        int[] gapValues = {2, 6, 9, 12};
-        String[] gapLabels = {"2 ms 极速（旧行为）", "6 ms 跟手", "9 ms 标准（默认）", "12 ms 省蓝牙"};
-        int gapIndex = 2;
-        int storedGap = PointerSettings.reportMs();
-        for (int i = 0; i < gapValues.length; i++) if (gapValues[i] == storedGap) gapIndex = i;
-        SettingsRows.addSettingsChoice(box, gapLabels, gapIndex, index -> {
-            PointerSettings.setReportMs(this, gapValues[index]);
-            HidManager.mouseGapMs = gapValues[index];
-            toast("指针节奏已改为每 " + gapValues[index] + " ms 一份报告");
+        ControlPage page=new ControlPage(this,"设置");
+        page.section("外观");
+        AppearanceDialog.addCards(this,page.body,next->{
+            page.dialog.dismiss();
+            applyFinish(next);
+            showMoreSettingsDialog();
         });
+        page.section("控制");
+        page.row(Icons.KEYS,"键盘与输入",this::keyboardOptions);
+        page.row(Icons.PAD,"指针与手势",()->pointerOptions(false));
+        page.row(Icons.GAME,"手柄与映射",()->controllerOptions(page));
+        page.row(Icons.POWER,"息屏遥控",this::remoteOptions);
+        page.section("系统");
+        page.row(Icons.DEV_PC,"连接与兼容性",()->connectionOptions(page));
+        page.row(Icons.SETTINGS,"高级设置",this::advancedOptions);
+        page.row(Icons.MENU,"关于 PhoneKB",this::aboutOptions);
+        page.show();
+    }
 
-        SettingsRows.addSettingsChoice(box, new String[]{"滚动条位置与大小"}, -1, index -> touchpadView.showStripSettings());
-        SettingsRows.addSettingsLabel(box, "触控板手势（拖动 / 惯性 / 三指四指 / 捏合）");
-        SettingsRows.addSettingsChoice(box, new String[]{"全部关闭", "开启（默认）"}, PadGestures.on() ? 1 : 0,
-                index -> {
-                    PadGestures.setOn(this, index == 1);
-                    refreshPads();
+    private void keyboardOptions() {
+        ControlPage page=new ControlPage(this,"键盘与输入");
+        page.choices("键盘布局",new String[]{"电脑键盘","手机 · 26 键","手机 · 九键"},
+                keyboardView.getLayout(),index->{
+                    keyboardView.setLayout(index);
+                    prefs.edit().putInt("kb_layout",index).apply();
                 });
-        SettingsRows.addSettingsChoice(box, new String[]{"手势详细设置…", "恢复默认手势"}, -1, index -> {
-            if (index == 0) {
-                showGestureDialog();
-            } else {
-                PadGestures.resetAll(this);
-                refreshPads();
-                toast("已恢复默认手势设置");
-            }
-        });
+        page.section("显示");
+        page.row(Icons.SETTINGS,"界面大小",this::showUiSizeDialog);
+        page.show();
+    }
 
-        SettingsRows.addSettingsLabel(box, "长按拖拽阈值");
-        final int[] pressValues = {250, 350, 450};
-        int pressIndex = 1;
-        for (int i = 0; i < pressValues.length; i++) {
-            if (pressValues[i] == PointerSettings.longPressMs()) pressIndex = i;
-        }
-        SettingsRows.addSettingsChoice(box, new String[]{"250 ms", "350 ms（默认）", "450 ms"}, pressIndex,
-                index -> PointerSettings.setLongPressMs(this, pressValues[index]));
+    private void connectionOptions(ControlPage parent) {
+        ControlPage page=new ControlPage(this,"连接与兼容性");
+        page.choices("控制设备类型",new String[]{"平板 · Android","电脑 · Windows"},pcMode?1:0,i->setPcMode(i==1));
+        page.section("蓝牙");
+        page.row(Icons.DEV_PHONE,"设备管理",()->page.leave(()->parent.leave(this::showDeviceSheet)));
+        page.row(Icons.DEV_PC,"配对新设备",()->page.leave(()->parent.leave(this::beginPairing)));
+        if(!hid.isConnected()) page.row(Icons.ROTATE,"重新连接",()->page.leave(()->parent.leave(retryIfError)));
+        page.toggle("设备抢连守护",hid.guardEnabled(),on->hid.setGuardEnabled(on));
+        page.show();
+    }
 
-        SettingsRows.addSettingsLabel(box, "手柄 LT / RT 兼容（同时发 L1 / R1）");
-        SettingsRows.addSettingsChoice(box, new String[]{"关（默认）", "开（老游戏只认 L1/R1）"},
-                PointerSettings.ltCompat() ? 1 : 0,
-                index -> PointerSettings.setLtCompat(this, index == 1));
+    private void aboutOptions() {
+        ControlPage page=new ControlPage(this,"关于 PhoneKB");
+        page.section("PhoneKB · 蓝牙遥控");
+        page.row(Icons.KEYS,"使用说明",this::showHelpDialog);
+        page.row(Icons.MENU,"问题反馈",()->community.feedback(TAB_NAMES[currentTab],pcMode));
+        page.row(Icons.ROTATE,"版本与更新",community::settings);
+        page.show();
+    }
 
-        SettingsRows.addSettingsLabel(box, "设备抢连守护（切到别的设备后，原设备自己连回来时自动切回）");
-        SettingsRows.addSettingsChoice(box, new String[]{"关", "开（默认）"}, hid != null && hid.guardEnabled() ? 1 : 0,
-                index -> {
-                    if (hid != null) hid.setGuardEnabled(index == 1);
-                    toast(index == 1 ? "已开启设备抢连守护" : "已关闭设备抢连守护");
-                });
-
-        SettingsRows.addSettingsLabel(box, "手柄方向键居中值（游戏里方向一直亮 / 一直按着时换一个试）");
+    private void controllerOptions(ControlPage parent) {
+        ControlPage page=new ControlPage(this,"手柄与映射");
+        page.row(Icons.GAME,"手柄设置与布局",()->page.leave(()->parent.leave(gamepadView::showSettingsDialog)));
+        page.row(Icons.KEYS,"按键映射",()->page.leave(()->parent.leave(gamepadView::showMappingDialog)));
+        page.section("兼容性");
+        page.toggle("LT / RT 同时发送 L1 / R1",PointerSettings.ltCompat(),on->PointerSettings.setLtCompat(this,on));
         int[] hatValues = {0x0F, 8, 0};
         String[] hatLabels = {"15（标准，默认）", "8", "0"};
         int hatIndex = 0;
         int storedHat = prefs.getInt("gp_null_hat", 0x0F);
         for (int i = 0; i < hatValues.length; i++) if (hatValues[i] == storedHat) hatIndex = i;
-        SettingsRows.addSettingsChoice(box, hatLabels, hatIndex, index -> {
+        page.choices("方向键居中值", hatLabels, hatIndex, index -> {
             prefs.edit().putInt("gp_null_hat", hatValues[index]).apply();
             GamepadView.setNeutralHat(hatValues[index]);
             toast("方向键居中值已改为 " + hatValues[index] + "，回游戏里再试一次");
         });
 
-        SettingsRows.addSettingsLabel(box, "极速模式（少震动 / 移动中不重绘）");
-        SettingsRows.addSettingsChoice(box, new String[]{"关", "开（更跟手，默认）"},
-                PointerSettings.fast() ? 1 : 0,
-                index -> PointerSettings.setFast(this, index == 1));
-
-        SettingsRows.addSettingsLabel(box, "其他");
-        SettingsRows.addSettingsChoice(box, new String[]{"界面大小…", "指针延迟测量"}, -1, index -> {
-            if (index == 0) {
-                showUiSizeDialog();
-            } else {
-                showPointerLatency();
-            }
-        });
-
-        android.widget.ScrollView scroll = new android.widget.ScrollView(this);
-        scroll.addView(box);
-        AlertDialog settings = new AlertDialog.Builder(this)
-                .setTitle("设置")
-                .setView(scroll)
-                .setPositiveButton("关闭", null)
-                .show();
-        appearance.setOnClickListener(v -> {
-            settings.dismiss();
-            showAppearance();
-        });
+        page.show();
     }
 
-    private void showAppearance() {
-        AppearanceDialog.show(this, next -> {
+    private void advancedOptions() {
+        ControlPage page=new ControlPage(this,"高级设置");
+        int[] gapValues = {2, 6, 9, 12};
+        String[] gapLabels = {"2 ms 极速（旧行为）", "6 ms 跟手", "9 ms 标准（默认）", "12 ms 省蓝牙"};
+        int gapIndex = 2;
+        int storedGap = PointerSettings.reportMs();
+        for (int i = 0; i < gapValues.length; i++) if (gapValues[i] == storedGap) gapIndex = i;
+        page.choices("指针发送间隔", gapLabels, gapIndex, index -> {
+            PointerSettings.setReportMs(this, gapValues[index]);
+            HidManager.mouseGapMs = gapValues[index];
+            toast("指针节奏已改为每 " + gapValues[index] + " ms 一份报告");
+        });
+
+        page.section("性能");
+        page.toggle("极速模式",PointerSettings.fast(),on->PointerSettings.setFast(this,on));
+        page.row(Icons.PAD,"指针延迟测量",this::showPointerLatency);
+        page.show();
+    }
+
+    private void pointerOptions(boolean quick) {
+        ControlPage page=new ControlPage(this,"指针与手势");
+        if(quick) {
+            page.section("快捷操作");
+            page.row(Icons.KEYS,"数字键盘",()->page.leave(()->toggleOverlay(OVERLAY_NUMPAD)));
+            page.row(Icons.KEYS,"浮层键盘",()->page.leave(()->toggleOverlay(OVERLAY_KEYBOARD)));
+            page.row(Icons.MENU,"发送菜单键",()->page.leave(()->hid.tapConsumer(HidConstants.CONSUMER_MENU)));
+        }
+        page.section("指针");
+        TextView speed=plainText("指针灵敏度    "+PointerSettings.speedLabel(this),16,Ui.TEXT);
+        page.body.addView(speed,-1,dp(44));
+        android.widget.SeekBar slider=new android.widget.SeekBar(this);
+        slider.setContentDescription("指针灵敏度");
+        slider.setMax(Math.round((PointerSettings.SPEED_MAX-PointerSettings.SPEED_MIN)*10));
+        slider.setProgress(Math.round((PointerSettings.speed()-PointerSettings.SPEED_MIN)*10));
+        slider.setThumbTintList(android.content.res.ColorStateList.valueOf(Ui.ACCENT));
+        slider.setProgressTintList(android.content.res.ColorStateList.valueOf(Ui.ACCENT));
+        slider.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener(){
+            public void onStartTrackingTouch(android.widget.SeekBar v) {}
+            public void onStopTrackingTouch(android.widget.SeekBar v) {}
+            public void onProgressChanged(android.widget.SeekBar v,int n,boolean user) {
+                if (!user) return;
+                PointerSettings.setSpeed(MainActivity.this,PointerSettings.SPEED_MIN+n*.1f);
+                speed.setText("指针灵敏度    "+PointerSettings.speedLabel(MainActivity.this));
+                if (padOptions!=null) padOptions.setText(PointerSettings.speedLabel(MainActivity.this));
+            }
+        });
+        page.body.addView(slider,-1,dp(48));
+        page.row(Icons.PAD,"指针加速与滚轮",()->SensitivityDialog.show(this,()->{
+            slider.setProgress(Math.round((PointerSettings.speed()-PointerSettings.SPEED_MIN)*10));
+            speed.setText("指针灵敏度    "+PointerSettings.speedLabel(this));
+            refreshPads();
+        }));
+        page.row(Icons.UP_ARROW,"滚动条位置与大小",touchpadView::showStripSettings);
+        page.toggle("滚轮振动",PointerSettings.stripHaptic(),on->PointerSettings.setStripHaptic(this,on));
+        page.section("触控板手势");
+
+        page.row(Icons.HANDS,"手势设置与恢复默认",this::showGestureDialog);
+        page.choices("点击方式",new String[]{"抬手点击","按下即点"},PointerSettings.clickDown()?1:0,
+                i->PointerSettings.setClickDown(this,i==1));
+        int value=PointerSettings.longPressMs();
+        page.choices("长按拖拽",new String[]{"250 ms","350 ms · 默认","450 ms"},value==250?0:value==450?2:1,
+                i->PointerSettings.setLongPressMs(this,250+i*100));
+        page.show();
+    }
+
+    private void showAppearance() { showMoreSettingsDialog(); }
+
+    private void applyFinish(Finish next) {
             if (Ui.finish == next) return;
             prefs.edit().putString("finish", next.id).apply();
             Ui.applyFinish(next);
@@ -1495,24 +1534,9 @@ public class MainActivity extends Activity {
             setOverlay(savedOverlay);
             refreshChrome();
             root.post(this::applyImmersive);
-        });
     }
 
-    /** Gesture switches (v0.39.0): every switch that changes what the touch surface recognises. */
-    private void showPadOptions() {
-        String[] actions = {"灵敏度与滚轮", "触控板手势", "数字键盘", "浮层键盘", "发送菜单键", "设置", "滚动条位置与大小"};
-        new AlertDialog.Builder(this).setTitle("触控板").setItems(actions,(dialog, i) -> {
-            switch (i) {
-                case 0: touchpadView.showSensitivityDialog(); break;
-                case 1: showGestureDialog(); break;
-                case 2: toggleOverlay(OVERLAY_NUMPAD); break;
-                case 3: toggleOverlay(OVERLAY_KEYBOARD); break;
-                case 4: hid.tapConsumer(HidConstants.CONSUMER_MENU); break;
-                case 5: showMoreSettingsDialog(); break;
-                case 6: touchpadView.showStripSettings(); break;
-            }
-        }).show();
-    }
+    private void showPadOptions() { pointerOptions(true); }
 
     private void showGestureDialog() {
         GestureDialog.show(this, pcMode, landscape, this::refreshPads);
@@ -1572,17 +1596,11 @@ public class MainActivity extends Activity {
         Log.i(TAG, "showDeviceSheet hosts=" + hosts.size() + " landscape=" + landscape);
         final BluetoothDevice current = hid.currentHost();
 
-        final Dialog dialog = new Dialog(this);
-        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
-
-        LinearLayout box = new LinearLayout(this);
-        box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(dp(18), dp(14), dp(18), dp(14));
-        box.setBackground(Ui.rounded(this, Ui.SURFACE, 20));
-
-        TextView title = plainText("设备管理", 18, Ui.TEXT);
-        title.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
-        box.addView(title);
+        ControlPage devices=new ControlPage(this,"设备管理");
+        Dialog dialog=devices.dialog;
+        LinearLayout box=devices.body;
+        devices.choices("控制设备类型",new String[]{"平板 · Android","电脑 · Windows"},pcMode?1:0,i->setPcMode(i==1));
+        devices.section("蓝牙设备");
         TextView sub = plainText("已保存 " + hosts.size() + " 台 · 点一下就能换，不用重新配对", 11, Ui.TEXT_DIM);
         sub.setPadding(0, dp(4), 0, dp(10));
         box.addView(sub);
@@ -1686,9 +1704,9 @@ public class MainActivity extends Activity {
         refresh.setBackground(Ui.rounded(this, Ui.SURFACE_2, 12));
         refresh.setOnClickListener(v -> {
             dialog.dismiss();
-            box.postDelayed(this::showDeviceSheet, 120);
+            new Handler(Looper.getMainLooper()).postDelayed(this::showDeviceSheet,120);
         });
-        LinearLayout.LayoutParams halfLp = new LinearLayout.LayoutParams(0, dp(38), 1f);
+        LinearLayout.LayoutParams halfLp = new LinearLayout.LayoutParams(0, dp(48), 1f);
         halfLp.rightMargin = dp(8);
         actions.addView(refresh, halfLp);
 
@@ -1699,27 +1717,13 @@ public class MainActivity extends Activity {
             dialog.dismiss();
             beginPairing();
         });
-        actions.addView(pair, new LinearLayout.LayoutParams(0, dp(38), 1f));
+        actions.addView(pair, new LinearLayout.LayoutParams(0, dp(48), 1f));
 
         TextView note = plainText("蓝牙 HID 一次只能连一台主机；切换时会先松开所有按住的键", 10, Ui.TEXT_DIM);
         note.setPadding(0, dp(10), 0, 0);
         box.addView(note);
 
-        dialog.setContentView(box);
-        Window w = dialog.getWindow();
-        if (w != null) {
-            w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
-            int width = landscape
-                    ? Math.min(getResources().getDisplayMetrics().widthPixels - dp(48), dp(360))
-                    : getResources().getDisplayMetrics().widthPixels - dp(16);
-            w.setLayout(width, ViewGroup.LayoutParams.WRAP_CONTENT);
-            w.setGravity(landscape ? Gravity.CENTER : Gravity.BOTTOM);
-            w.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
-            WindowManager.LayoutParams lp = w.getAttributes();
-            lp.dimAmount = 0.6f;
-            w.setAttributes(lp);
-        }
-        dialog.show();
+        devices.show();
     }
 
     /** Prints the pointer p50/p95 measured on the phone side (last 128 moves). */
@@ -1939,7 +1943,8 @@ public class MainActivity extends Activity {
         if (intent.hasExtra("help")) showHelpDialog();
         if (intent.getIntExtra("uisizedlg", 0) == 1) contentFrame.post(this::showUiSizeDialog);
         if (intent.getIntExtra("ptrlat", 0) == 1) contentFrame.post(this::showPointerLatency);
-        if (intent.getIntExtra("moredlg", 0) == 1) contentFrame.post(this::showMoreSettingsDialog);
+        if (intent.getIntExtra("moredlg", 0) == 1) callbacks.postDelayed(this::showMoreSettingsDialog,900);
+        if (intent.getIntExtra("pointerpage",0)==1) callbacks.postDelayed(this::showPadOptions,900);
         // Debug/test hook: fire the new media keys once so the tablet can log them via getevent.
         // 1 = tap every new key, 2 = hold the 2x key (mouse left down/up), 3 = hold rewind/fast-forward.
         int mediaTest = intent.getIntExtra("mediatest", 0);
