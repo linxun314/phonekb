@@ -39,7 +39,7 @@ jobs:
 
       - name: Check HID input, shortcuts, layouts and release channels
         run: |
-          javac --release 17 -encoding UTF-8 -d build/checks app/src/main/java/com/phonekb/{ReleaseVersion,MediaLayout,XboxLayout,HidConstants,ShortcutKeys,LinkPolicy,ReportQueue,PageKeys,VideoScroll}.java tools/{PhoneKbChecks,PageKeysChecks,ShortcutChecks,InputChecks}.java
+          javac --release 17 -encoding UTF-8 -d build/checks app/src/main/java/com/phonekb/{ReleaseVersion,MediaLayout,XboxLayout,HidConstants,ShortcutKeys,LinkPolicy,ReportQueue,PointerMetrics,PageKeys,VideoScroll}.java tools/{PhoneKbChecks,PageKeysChecks,ShortcutChecks,InputChecks}.java
           for test in PhoneKbChecks PageKeysChecks ShortcutChecks InputChecks; do
             java -cp build/checks "com.phonekb.$test"
           done

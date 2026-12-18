@@ -48,10 +48,10 @@ public final class Ui {
 
     // Mode order follows MainActivity.TAB_NAMES. One palette for the rail and its canvas.
     public static final int KEYBOARD = 0xFFE9EAFC;
-    public static final int TRACKPAD = 0xFFFFEB99;
-    public static final int MEDIA = 0xFFFFC6D8;
+    public static final int TRACKPAD = 0xFFE7EAFE;
+    public static final int MEDIA = 0xFFECE9FF;
     public static final int GAMEPAD = 0xFFDCD4F6;
-    public static final int TWO_HAND = 0xFFCDE9DA;
+    public static final int TWO_HAND = 0xFFE6EBFA;
     private static final int[] MODES = {KEYBOARD, TRACKPAD, MEDIA, GAMEPAD, TWO_HAND};
     public static int modeColor(int index) { return MODES[index]; }
 

@@ -428,7 +428,7 @@ public class MainActivity extends Activity {
         }
 
         footer = new TextView(this);
-        footer.setText("PhoneKB v2.0.0-beta.2 · 蓝牙 HID · 平板 / 电脑 · 键盘 / 触控板 / 媒体 / 手柄 / 双手");
+        footer.setText("PhoneKB v2.0.0-beta.3 · 蓝牙 HID · 平板 / 电脑 · 键盘 / 触控板 / 媒体 / 手柄 / 双手");
         footer.setTextColor(Ui.TEXT_DIM);
         footer.setTextSize(11);
         footer.setGravity(Gravity.CENTER);
@@ -1376,36 +1376,36 @@ public class MainActivity extends Activity {
         int side = Ui.dpi(this, 18);
         box.setPadding(side, Ui.dpi(this, 6), side, 0);
 
-        addSettingsLabel(box, "设备类型（键盘发到哪台设备）");
-        addSettingsChoice(box, new String[]{"平板（Android）", "电脑（Windows）"},
+        SettingsRows.addSettingsLabel(box, "设备类型（键盘发到哪台设备）");
+        SettingsRows.addSettingsChoice(box, new String[]{"平板（Android）", "电脑（Windows）"},
                 pcMode ? 1 : 0,
                 index -> setPcMode(index == 1));
 
-        addSettingsLabel(box, "指针点击方式");
-        addSettingsChoice(box, new String[]{"抬手点击（默认）", "按下即点"},
+        SettingsRows.addSettingsLabel(box, "指针点击方式");
+        SettingsRows.addSettingsChoice(box, new String[]{"抬手点击（默认）", "按下即点"},
                 PointerSettings.clickDown() ? 1 : 0,
                 index -> PointerSettings.setClickDown(this, index == 1));
 
-        addSettingsLabel(box, "指针上报节奏（越小越跟手，越大越省蓝牙）");
+        SettingsRows.addSettingsLabel(box, "指针上报节奏（越小越跟手，越大越省蓝牙）");
         int[] gapValues = {2, 6, 9, 12};
         String[] gapLabels = {"2 ms 极速（旧行为）", "6 ms 跟手", "9 ms 标准（默认）", "12 ms 省蓝牙"};
         int gapIndex = 2;
         int storedGap = PointerSettings.reportMs();
         for (int i = 0; i < gapValues.length; i++) if (gapValues[i] == storedGap) gapIndex = i;
-        addSettingsChoice(box, gapLabels, gapIndex, index -> {
+        SettingsRows.addSettingsChoice(box, gapLabels, gapIndex, index -> {
             PointerSettings.setReportMs(this, gapValues[index]);
             HidManager.mouseGapMs = gapValues[index];
             toast("指针节奏已改为每 " + gapValues[index] + " ms 一份报告");
         });
 
-        addSettingsChoice(box, new String[]{"滚动条位置与大小"}, -1, index -> touchpadView.showStripSettings());
-        addSettingsLabel(box, "触控板手势（拖动 / 惯性 / 三指四指 / 捏合）");
-        addSettingsChoice(box, new String[]{"全部关闭", "开启（默认）"}, PadGestures.on() ? 1 : 0,
+        SettingsRows.addSettingsChoice(box, new String[]{"滚动条位置与大小"}, -1, index -> touchpadView.showStripSettings());
+        SettingsRows.addSettingsLabel(box, "触控板手势（拖动 / 惯性 / 三指四指 / 捏合）");
+        SettingsRows.addSettingsChoice(box, new String[]{"全部关闭", "开启（默认）"}, PadGestures.on() ? 1 : 0,
                 index -> {
                     PadGestures.setOn(this, index == 1);
                     refreshPads();
                 });
-        addSettingsChoice(box, new String[]{"手势详细设置…", "恢复默认手势"}, -1, index -> {
+        SettingsRows.addSettingsChoice(box, new String[]{"手势详细设置…", "恢复默认手势"}, -1, index -> {
             if (index == 0) {
                 showGestureDialog();
             } else {
@@ -1415,46 +1415,46 @@ public class MainActivity extends Activity {
             }
         });
 
-        addSettingsLabel(box, "长按拖拽阈值");
+        SettingsRows.addSettingsLabel(box, "长按拖拽阈值");
         final int[] pressValues = {250, 350, 450};
         int pressIndex = 1;
         for (int i = 0; i < pressValues.length; i++) {
             if (pressValues[i] == PointerSettings.longPressMs()) pressIndex = i;
         }
-        addSettingsChoice(box, new String[]{"250 ms", "350 ms（默认）", "450 ms"}, pressIndex,
+        SettingsRows.addSettingsChoice(box, new String[]{"250 ms", "350 ms（默认）", "450 ms"}, pressIndex,
                 index -> PointerSettings.setLongPressMs(this, pressValues[index]));
 
-        addSettingsLabel(box, "手柄 LT / RT 兼容（同时发 L1 / R1）");
-        addSettingsChoice(box, new String[]{"关（默认）", "开（老游戏只认 L1/R1）"},
+        SettingsRows.addSettingsLabel(box, "手柄 LT / RT 兼容（同时发 L1 / R1）");
+        SettingsRows.addSettingsChoice(box, new String[]{"关（默认）", "开（老游戏只认 L1/R1）"},
                 PointerSettings.ltCompat() ? 1 : 0,
                 index -> PointerSettings.setLtCompat(this, index == 1));
 
-        addSettingsLabel(box, "设备抢连守护（切到别的设备后，原设备自己连回来时自动切回）");
-        addSettingsChoice(box, new String[]{"关", "开（默认）"}, hid != null && hid.guardEnabled() ? 1 : 0,
+        SettingsRows.addSettingsLabel(box, "设备抢连守护（切到别的设备后，原设备自己连回来时自动切回）");
+        SettingsRows.addSettingsChoice(box, new String[]{"关", "开（默认）"}, hid != null && hid.guardEnabled() ? 1 : 0,
                 index -> {
                     if (hid != null) hid.setGuardEnabled(index == 1);
                     toast(index == 1 ? "已开启设备抢连守护" : "已关闭设备抢连守护");
                 });
 
-        addSettingsLabel(box, "手柄方向键居中值（游戏里方向一直亮 / 一直按着时换一个试）");
+        SettingsRows.addSettingsLabel(box, "手柄方向键居中值（游戏里方向一直亮 / 一直按着时换一个试）");
         int[] hatValues = {0x0F, 8, 0};
         String[] hatLabels = {"15（标准，默认）", "8", "0"};
         int hatIndex = 0;
         int storedHat = prefs.getInt("gp_null_hat", 0x0F);
         for (int i = 0; i < hatValues.length; i++) if (hatValues[i] == storedHat) hatIndex = i;
-        addSettingsChoice(box, hatLabels, hatIndex, index -> {
+        SettingsRows.addSettingsChoice(box, hatLabels, hatIndex, index -> {
             prefs.edit().putInt("gp_null_hat", hatValues[index]).apply();
             GamepadView.setNeutralHat(hatValues[index]);
             toast("方向键居中值已改为 " + hatValues[index] + "，回游戏里再试一次");
         });
 
-        addSettingsLabel(box, "极速模式（少震动 / 移动中不重绘）");
-        addSettingsChoice(box, new String[]{"关", "开（更跟手，默认）"},
+        SettingsRows.addSettingsLabel(box, "极速模式（少震动 / 移动中不重绘）");
+        SettingsRows.addSettingsChoice(box, new String[]{"关", "开（更跟手，默认）"},
                 PointerSettings.fast() ? 1 : 0,
                 index -> PointerSettings.setFast(this, index == 1));
 
-        addSettingsLabel(box, "其他");
-        addSettingsChoice(box, new String[]{"界面大小…", "指针延迟测量"}, -1, index -> {
+        SettingsRows.addSettingsLabel(box, "其他");
+        SettingsRows.addSettingsChoice(box, new String[]{"界面大小…", "指针延迟测量"}, -1, index -> {
             if (index == 0) {
                 showUiSizeDialog();
             } else {
@@ -1488,173 +1488,7 @@ public class MainActivity extends Activity {
     }
 
     private void showGestureDialog() {
-        LinearLayout box = new LinearLayout(this);
-        box.setOrientation(LinearLayout.VERTICAL);
-        int side = Ui.dpi(this, 18);
-        box.setPadding(side, Ui.dpi(this, 6), side, 0);
-
-        TextView gtitle = new TextView(this);
-        gtitle.setText("触控板手势");
-        gtitle.setTextColor(Ui.TEXT);
-        gtitle.setTextSize(17f);
-        gtitle.setTypeface(null, android.graphics.Typeface.BOLD);
-        gtitle.setPadding(0, Ui.dpi(this, 4), 0, Ui.dpi(this, 10));
-        box.addView(gtitle, 0);
-        addSettingsLabel(box, "总开关（关掉后只剩移动 / 点击 / 双指滚动，最适合玩游戏时防误触）");
-        addSettingsChoice(box, new String[]{"全部关闭", "开启（默认）"}, PadGestures.on() ? 1 : 0,
-                index -> {
-                    PadGestures.setOn(this, index == 1);
-                    refreshPads();
-                });
-
-        addSettingsLabel(box, "点按拖动（刚点完再按住就能拖，不用等长按）");
-        addSettingsChoice(box, new String[]{"关", "开（默认）"}, PadGestures.tapDrag() ? 1 : 0,
-                index -> {
-                    PadGestures.setTapDrag(this, index == 1);
-                    refreshPads();
-                });
-
-        addSettingsLabel(box, "拖拽锁定（松手后左键还按着，下次点击才放下——选文字 / 拖文件很好用）");
-        addSettingsChoice(box, new String[]{"关", "开（默认）"}, PadGestures.dragLock() ? 1 : 0,
-                index -> {
-                    PadGestures.setDragLock(this, index == 1);
-                    refreshPads();
-                });
-
-        addSettingsLabel(box, "惯性滚动（双指甩一下，松手后继续滑一节）");
-        addSettingsChoice(box, new String[]{"关", "开（默认）"}, PadGestures.fling() ? 1 : 0,
-                index -> {
-                    PadGestures.setFling(this, index == 1);
-                    refreshPads();
-                });
-
-        addSettingsLabel(box, "自然滚动方向（内容跟着手指走，和手机一致）");
-        addSettingsChoice(box, new String[]{"关（默认，和以前一样）", "开"},
-                PadGestures.natural() ? 1 : 0,
-                index -> {
-                    PadGestures.setNatural(this, index == 1);
-                    refreshPads();
-                });
-
-        addSettingsLabel(box, "边缘续推（推到触控区边缘后继续加速，不用抬手重划）");
-        addSettingsChoice(box, new String[]{"关", "开（默认）"}, PadGestures.edge() ? 1 : 0,
-                index -> {
-                    PadGestures.setEdge(this, index == 1);
-                    refreshPads();
-                });
-
-        addSettingsLabel(box, "误触抑制（手掌 / 一大片贴在屏幕上时不响应）");
-        addSettingsChoice(box, new String[]{"关", "开（默认）"}, PadGestures.palm() ? 1 : 0,
-                index -> {
-                    PadGestures.setPalm(this, index == 1);
-                    refreshPads();
-                });
-
-        addSettingsLabel(box, "捏合 = Ctrl + 滚轮（缩放网页 / 图片；先试试自己的 App 认不认）");
-        addSettingsChoice(box, new String[]{"关（默认）", "开"}, PadGestures.pinch() ? 1 : 0,
-                index -> {
-                    PadGestures.setPinch(this, index == 1);
-                    refreshPads();
-                });
-
-        addSettingsLabel(box, "电脑模式：双指横滑 = Shift + 滚轮（横向滚动）");
-        addSettingsChoice(box, new String[]{"关", "开（默认）"}, PadGestures.pcHScroll() ? 1 : 0,
-                index -> {
-                    PadGestures.setPcHScroll(this, index == 1);
-                    refreshPads();
-                });
-
-        addSettingsLabel(box, "双指横滑动作（平板：右滑=返回；电脑：右滑=后退、左滑=前进）");
-        addSettingsChoice(box, new String[]{"关", "开（默认）"}, PadGestures.pcBack() ? 1 : 0,
-                index -> {
-                    PadGestures.setPcBack(this, index == 1);
-                    refreshPads();
-                });
-
-        addSettingsLabel(box, "三指轻点（电脑中键，平板多任务）");
-        addSettingsChoice(box, new String[]{"关", "开（默认）"}, PadGestures.threeTap(this) ? 1 : 0,
-                i -> PadGestures.setThreeTap(this,i == 1));
-        addSettingsLabel(box, "三指滑动（左右切换应用，上滑多任务，下滑回到桌面）");
-        addSettingsChoice(box, new String[]{"关", "开（默认）"}, PadGestures.three() ? 1 : 0,
-                index -> {
-                    PadGestures.setThree(this, index == 1);
-                    refreshPads();
-                });
-
-        addSettingsLabel(box, "四指左右滑动");
-        addSettingsChoice(box, new String[]{"关（默认）", "开"}, PadGestures.four() ? 1 : 0,
-                index -> {
-                    PadGestures.setFour(this, index == 1);
-                    refreshPads();
-                });
-
-        addSettingsLabel(box, pcMode ? "电脑四指动作" : "平板四指动作");
-        addSettingsChoice(box, new String[]{pcMode ? "虚拟桌面" : "切换应用", "切换曲目"},
-                PadGestures.fourAction(this), i -> PadGestures.setFourAction(this,i));
-        addSettingsLabel(box, "批量操作");
-        addSettingsChoice(box, new String[]{"恢复默认手势", "全部关闭"}, -1, index -> {
-            if (index == 0) {
-                PadGestures.resetAll(this);
-                toast("已恢复默认手势设置");
-            } else {
-                PadGestures.setOn(this, false);
-                toast("已关闭全部触控板手势");
-            }
-            refreshPads();
-        });
-
-        // 结构和「手柄设置 / 按键映射」弹窗一致：整块内容在 ScrollView 里滚（标题也在里面），
-        // 按钮固定在底部。用 AlertDialog 的话横屏只会渲染出前两行，所以这里用自定义 Dialog。
-        final Dialog dialog = new Dialog(this);
-        ScrollView scroll = new ScrollView(this);
-        scroll.setFillViewport(false);
-        scroll.addView(box);
-
-        LinearLayout bottom = new LinearLayout(this);
-        bottom.setOrientation(LinearLayout.HORIZONTAL);
-        bottom.setPadding(0, Ui.dpi(this, 10), 0, 0);
-
-        TextView close = new TextView(this);
-        close.setText("关闭");
-        close.setTextColor(Ui.ACCENT);
-        close.setTextSize(12.5f);
-        close.setGravity(Gravity.CENTER);
-        close.setPadding(0, Ui.dpi(this, 10), 0, Ui.dpi(this, 10));
-        close.setBackground(Ui.roundedStroke(this, Ui.SURFACE_2, Ui.ACCENT, 1.2f, 12));
-        close.setOnClickListener(v -> {
-            refreshPads();
-            dialog.dismiss();
-        });
-        bottom.addView(close, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
-
-        LinearLayout outer = new LinearLayout(this);
-        outer.setOrientation(LinearLayout.VERTICAL);
-        outer.setBackground(Ui.rounded(this, Ui.SURFACE, 18));
-        outer.setPadding(Ui.dpi(this, 6), Ui.dpi(this, 16), Ui.dpi(this, 6), Ui.dpi(this, 12));
-        outer.addView(scroll, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
-        LinearLayout.LayoutParams bottomLp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        bottomLp.leftMargin = Ui.dpi(this, 12);
-        bottomLp.rightMargin = Ui.dpi(this, 12);
-        outer.addView(bottom, bottomLp);
-        dialog.setContentView(outer);
-
-        Window gw = dialog.getWindow();
-        if (gw != null) {
-            gw.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
-            gw.setDimAmount(0.55f);
-            gw.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
-            WindowManager.LayoutParams lp = new WindowManager.LayoutParams();
-            lp.copyFrom(gw.getAttributes());
-            lp.width = Ui.dpi(this, landscape ? 392 : 330);
-            int screenH = getResources().getDisplayMetrics().heightPixels;
-            lp.height = landscape ? Math.round(screenH * 0.86f)
-                    : WindowManager.LayoutParams.WRAP_CONTENT;
-            gw.setAttributes(lp);
-        }
-        dialog.show();
+        GestureDialog.show(this, pcMode, landscape, this::refreshPads);
     }
 
     /** Repaints every trackpad surface after a gesture / pointer setting changed. */
@@ -1859,25 +1693,6 @@ public class MainActivity extends Activity {
             w.setAttributes(lp);
         }
         dialog.show();
-    }
-
-    private void addSettingsLabel(LinearLayout box, String text) {
-        TextView label = new TextView(this);
-        label.setText(text);
-        label.setTextSize(13);
-        label.setTextColor(Ui.TEXT_DIM);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        lp.topMargin = Ui.dpi(this, 14);
-        lp.bottomMargin = Ui.dpi(this, 6);
-        box.addView(label, lp);
-    }
-
-    private void addSettingsChoice(LinearLayout box, String[] options, int selected,
-                                   java.util.function.IntConsumer action) {
-        box.addView(SettingsRows.MORE.segment(this, options, selected, action),
-                new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,
-                        LinearLayout.LayoutParams.WRAP_CONTENT));
     }
 
     /** Prints the pointer p50/p95 measured on the phone side (last 128 moves). */

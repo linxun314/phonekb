@@ -133,65 +133,10 @@ public final class HidManager implements PadController.Output {
         retryCount = 0;
         return n;
     }
-    // ---- pointer latency statistics (v0.32): submit timestamp -> sendReport return --------------
-    private static final int STAT_N = 128;
-    private static final long[] statSample = new long[STAT_N];
-    private static final int[] statCost = new int[STAT_N];
-    private static int statCount;
-    private static int statCursor;
+    private static final PointerMetrics pointerMetrics = new PointerMetrics();
 
-    /** Records one pointer report: how long it took from the touch event to reaching Bluetooth. */
-    private static void recordPointerLatency(long eventTimeMs, int costMs) {
-        long now = SystemClock.uptimeMillis();
-        long age = now - eventTimeMs;
-        if (age < 0) age = 0;
-        if (rateStartAt == 0L) rateStartAt = now;
-        rateCount++;
-        synchronized (statSample) {
-            statSample[statCursor] = age;
-            statCost[statCursor] = costMs;
-            statCursor = (statCursor + 1) % STAT_N;
-            if (statCount < STAT_N) statCount++;
-        }
-    }
-
-    private static long rateStartAt;
-    private static int rateCount;
-
-    /** Mouse reports actually dispatched since the last summary — the cadence we are pacing at. */
-    private static String takeReportRate() {
-        long now = SystemClock.uptimeMillis();
-        long span = now - rateStartAt;
-        int count = rateCount;
-        rateStartAt = now;
-        rateCount = 0;
-        if (span <= 0L || count <= 0) return "节奏 —";
-        return "节奏 " + Math.round(count * 1000f / span) + " 份/秒";
-    }
-
-    /** "p50/p95 age, p50/p95 send cost, paced report rate" — null when nothing was measured yet. */
     public static String takePointerLatencySummary() {
-        long[] age;
-        int[] cost;
-        int n;
-        synchronized (statSample) {
-            n = statCount;
-            age = new long[n];
-            cost = new int[n];
-            for (int i = 0; i < n; i++) {
-                age[i] = statSample[i];
-                cost[i] = statCost[i];
-            }
-            statCount = 0;
-            statCursor = 0;
-        }
-        if (n == 0) return null;
-        java.util.Arrays.sort(age);
-        java.util.Arrays.sort(cost);
-        return "n=" + n
-                + " age p50=" + age[n / 2] + "ms p95=" + age[Math.min(n - 1, (int) (n * 0.95))] + "ms"
-                + " cost p50=" + cost[n / 2] + "ms p95=" + cost[Math.min(n - 1, (int) (n * 0.95))] + "ms"
-                + " · " + takeReportRate();
+        return pointerMetrics.take();
     }
 
     // One outstanding timer OR executor job. Collect both axes until the sender is
@@ -229,7 +174,7 @@ public final class HidManager implements PadController.Output {
     private boolean proxyRequested;
     private volatile boolean appRegistered;
     private volatile boolean everRegistered;
-    private int registerGeneration;
+    private final java.util.concurrent.atomic.AtomicInteger registerGeneration = new java.util.concurrent.atomic.AtomicInteger();
     private volatile int reconnectAttempts;
     /** How many times a dropped link is re-established before we stop and ask the user. */
     private static final int RECONNECT_MAX = 8;
@@ -249,6 +194,7 @@ public final class HidManager implements PadController.Output {
             registerApp();
         }
         @Override public void onServiceDisconnected(int profile) {
+            registerGeneration.incrementAndGet();
             hid = null;
             switchingTo = null;
             reconnectToken.incrementAndGet();
@@ -262,6 +208,7 @@ public final class HidManager implements PadController.Output {
     private final BluetoothHidDevice.Callback callback = new BluetoothHidDevice.Callback() {
         @Override public void onAppStatusChanged(BluetoothDevice pluggedDevice, boolean registered) {
             Log.i(TAG, "appStatus registered=" + registered + " plugged=" + nameOf(pluggedDevice));
+            registerGeneration.incrementAndGet();
             appRegistered = registered;
             if (!registered) {
                 changeHost(null);
@@ -458,18 +405,15 @@ public final class HidManager implements PadController.Output {
                     "PhoneKB", "Phone as Bluetooth keyboard", "PhoneKB",
                     (byte) 0, stickAxisRz ? HidConstants.REPORT_DESCRIPTOR_RZ
                             : HidConstants.REPORT_DESCRIPTOR);
-            final int generation = ++registerGeneration;
+            final int generation = registerGeneration.incrementAndGet();
             boolean ok = hid.registerApp(sdp, null, null, btExecutor, callback);
             Log.i(TAG, "registerApp ok=" + ok);
-            // Some ROMs (MIUI) return false even though onAppStatusChanged(true) follows shortly
-            // after, so wait for the callback before surfacing an error.
-            if (!ok) {
-                main.postDelayed(() -> {
-                    if (generation == registerGeneration && !appRegistered) {
-                        post(STATE_ERROR, "HID 注册被拒绝", "可能有其他 HID 应用正在运行，请先强制停止它");
-                    }
-                }, 1500);
-            }
+            // A callback wins over the synchronous return, including on ROMs returning false.
+            main.postDelayed(() -> {
+                if (generation != registerGeneration.get() || appRegistered || hid == null) return;
+                post(STATE_ERROR, ok ? "HID 注册超时" : "HID 注册被拒绝",
+                        "请保持应用在前台，在设备管理中重新连接");
+            }, ok ? 5000 : 1500);
         } catch (Exception e) {
             Log.e(TAG, "registerApp failed", e);
             post(STATE_ERROR, "HID 注册异常", String.valueOf(e.getMessage()));
@@ -477,7 +421,9 @@ public final class HidManager implements PadController.Output {
     }
 
     private void scheduleReRegister() {
+        int ticket = registerGeneration.get();
         main.postDelayed(() -> {
+            if (ticket != registerGeneration.get()) return;
             BluetoothAdapter a = adapter;
             if (!appRegistered && hid != null && a != null) {
                 try {
@@ -883,6 +829,7 @@ public final class HidManager implements PadController.Output {
     }
 
     public void stop() {
+        registerGeneration.incrementAndGet();
         try {
             if (hid != null) hid.unregisterApp();
         } catch (Exception ignored) { }
@@ -910,6 +857,7 @@ public final class HidManager implements PadController.Output {
                 pendingX = pendingY = 0;
                 motionHost = null;
                 pointerHeld = false;
+                pointerMetrics.reset();
                 host = next;
                 reports = new ReportQueue();
             }
@@ -939,13 +887,51 @@ public final class HidManager implements PadController.Output {
     }
 
     void remotePage(boolean wheel,int value) {
-        int id=wheel ? HidConstants.REPORT_MOUSE : HidConstants.REPORT_KEYBOARD;
-        byte[] payload=wheel ? new byte[]{0,0,0,(byte)value} : new byte[]{0,(byte)value};
-        boolean queued=send(id,payload,true);
+        boolean queued = wheel
+                ? send(HidConstants.REPORT_MOUSE,new byte[]{0,0,0,(byte)value},true)
+                : press(HidConstants.REPORT_KEYBOARD,new byte[]{0,(byte)value},26,true);
         if (!queued) Log.i("PhoneKB-Remote","page skipped: disconnected");
-        else if (!wheel) afterInput(this::keyboardRelease,26);
     }
 
+    private boolean press(int id, byte[] data, int duration, boolean remote) {
+        synchronized (pendingLock) {
+            ReportQueue owner = reports;
+            if (!isConnected()) return false;
+            if (id == HidConstants.REPORT_MOUSE) {
+                synchronized (motionLock) {
+                    flushDragLocked(owner);
+                    return pressLocked(owner,id,data,duration,remote);
+                }
+            }
+            return pressLocked(owner,id,data,duration,remote);
+        }
+    }
+
+    private boolean pressLocked(ReportQueue owner,int id,byte[] data,int duration,boolean remote) {
+        if (duration > 0 && owner.held(id)) send(id, new byte[data.length], remote);
+        if (!send(id, data, remote)) return false;
+        owner.button(id, data);
+        if (duration > 0) {
+            int revision = owner.revision(id);
+            main.postDelayed(() -> {
+                synchronized (pendingLock) {
+                    if (owner == reports && owner.current(id, revision))
+                        press(id, new byte[data.length], 0, false);
+                }
+            }, duration);
+        }
+        return true;
+    }
+    // A button transition is a motion boundary. Enqueue the final delta before changing the mask.
+    private void flushDragLocked(ReportQueue owner) {
+        if (motionHost != host) return;
+        while (pendingX != 0 || pendingY != 0) {
+            int x = clamp(pendingX), y = clamp(pendingY);
+            send(HidConstants.REPORT_MOUSE, new byte[]{owner.mouseMask(),(byte)x,(byte)y,0});
+            pendingX -= x;
+            pendingY -= y;
+        }
+    }
     private boolean send(int reportId, byte[] data) {
         return send(reportId,data,false);
     }
@@ -1081,23 +1067,21 @@ public final class HidManager implements PadController.Output {
         byte[] r = new byte[2];
         r[0] = (byte) modifiers;
         r[1] = (byte) usage;
-        return send(HidConstants.REPORT_KEYBOARD, r);
+        return press(HidConstants.REPORT_KEYBOARD, r, 0, false);
     }
 
     public void keyboardRelease() {
-        send(HidConstants.REPORT_KEYBOARD, new byte[2]);
+        press(HidConstants.REPORT_KEYBOARD, new byte[2], 0, false);
     }
 
     /** Tap a single key (down, then release shortly after). */
     public void tapKey(int modifiers, int usage) {
-        keyboardPress(modifiers, usage);
-        afterInput(this::keyboardRelease, 26);
+        press(HidConstants.REPORT_KEYBOARD, new byte[]{(byte)modifiers,(byte)usage}, 26, false);
     }
 
     /** Tap a shortcut such as Ctrl+C: hold slightly longer so hosts register the combo. */
     public void tapCombo(int modifiers, int usage) {
-        keyboardPress(modifiers, usage);
-        afterInput(this::keyboardRelease, 45);
+        press(HidConstants.REPORT_KEYBOARD, new byte[]{(byte)modifiers,(byte)usage}, 45, false);
     }
 
     // ------------------------------------------------------------------- mouse
@@ -1105,12 +1089,11 @@ public final class HidManager implements PadController.Output {
     public void mouseButtons(int buttons) {
         byte[] r = new byte[4];
         r[0] = (byte) buttons;
-        send(HidConstants.REPORT_MOUSE, r);
+        press(HidConstants.REPORT_MOUSE, r, 0, false);
     }
 
     public void mouseClick(int buttons) {
-        mouseButtons(buttons);
-        afterInput(() -> mouseButtons(0), 30);
+        press(HidConstants.REPORT_MOUSE, new byte[]{(byte)buttons,0,0,0}, 30, false);
     }
 
     /**
@@ -1171,9 +1154,11 @@ public final class HidManager implements PadController.Output {
         final BluetoothDevice target;
         final BluetoothHidDevice proxy;
         final int totalX, totalY;
+        final byte motionButtons;
         final long touchAt, started;
         synchronized (motionLock) {
             owner = reports;
+            motionButtons = owner.mouseMask();
             totalX = pendingX;
             totalY = pendingY;
             pendingX = pendingY = 0;
@@ -1193,7 +1178,7 @@ public final class HidManager implements PadController.Output {
                 int x = dx/n, y = dy/n;
                 if (owner != reports || target != host || state != STATE_CONNECTED) return;
                 if (!proxy.sendReport(target, HidConstants.REPORT_MOUSE,
-                        new byte[]{0,(byte)x,(byte)y,0})) {
+                        new byte[]{motionButtons,(byte)x,(byte)y,0})) {
                     dropCount++;
                     return;
                 }
@@ -1201,7 +1186,7 @@ public final class HidManager implements PadController.Output {
                 dy -= y;
             }
             long done = SystemClock.uptimeMillis();
-            recordPointerLatency(touchAt,(int)(done-started));
+            pointerMetrics.record(touchAt, started, done);
             if (timingLog) Log.i(TAG, "mouse ctx=" + mouseGapMs + "ms dx=" + totalX
                     + " dy=" + totalY + " age=" + (done-touchAt) + " cost=" + (done-started));
         } catch (Exception e) {
@@ -1215,7 +1200,10 @@ public final class HidManager implements PadController.Output {
             int s = Math.max(-127, Math.min(127, steps));
             byte[] r = new byte[4];
             r[3] = (byte) s;
-            send(HidConstants.REPORT_MOUSE, r);
+            synchronized (pendingLock) {
+                r[0] = reports.mouseMask();
+                send(HidConstants.REPORT_MOUSE, r);
+            }
             steps -= s;
         }
     }
@@ -1310,20 +1298,19 @@ public final class HidManager implements PadController.Output {
         byte[] r = new byte[2];
         r[0] = (byte) (usage & 0xFF);
         r[1] = (byte) ((usage >> 8) & 0xFF);
-        send(HidConstants.REPORT_CONSUMER, r);
+        press(HidConstants.REPORT_CONSUMER, r, 0, false);
     }
 
     /** Releases whatever consumer control usage is currently held. */
     public void consumerUp() {
-        send(HidConstants.REPORT_CONSUMER, new byte[2]);
+        press(HidConstants.REPORT_CONSUMER, new byte[2], 0, false);
     }
 
     public void tapConsumer(int usage) {
         byte[] r = new byte[2];
         r[0] = (byte) (usage & 0xFF);
         r[1] = (byte) ((usage >> 8) & 0xFF);
-        send(HidConstants.REPORT_CONSUMER, r);
-        afterInput(() -> send(HidConstants.REPORT_CONSUMER, new byte[2]), 35);
+        press(HidConstants.REPORT_CONSUMER, r, 35, false);
     }
 
     // ----------------------------------------------------------------- gamepad

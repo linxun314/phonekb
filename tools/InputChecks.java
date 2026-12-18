@@ -41,6 +41,26 @@ public final class InputChecks {
         check(next.empty() && !q.empty());
         next.offer(REPORT_GAMEPAD,new byte[]{15,0,0,0},false);
         check(next.hasEdges());
+        q.button(REPORT_MOUSE,new byte[]{1,0,0,0});
+        int click = q.revision(REPORT_MOUSE);
+        q.button(REPORT_KEYBOARD,new byte[]{0,4});
+        check(q.mouseMask()==1 && q.current(REPORT_MOUSE,click));
+        int firstTap=q.revision(REPORT_KEYBOARD);
+        q.button(REPORT_KEYBOARD,new byte[]{0,5});
+        check(!q.current(REPORT_KEYBOARD,firstTap) && q.held(REPORT_KEYBOARD));
+        q.button(REPORT_MOUSE,new byte[4]);
+        check(!q.current(REPORT_MOUSE,click) && q.mouseMask()==0);
+        check(!next.held(REPORT_MOUSE) && !next.held(REPORT_KEYBOARD));
+
+        PointerMetrics metrics = new PointerMetrics();
+        for(int i=0;i<150;i++) metrics.record(i*10,i*10+4,i*10+6);
+        String sample = metrics.take();
+        check(sample.contains("n=128") && sample.contains("100 ") && sample.contains("p95=6ms"));
+        check(metrics.take()==null);
+        metrics.record(0,1,2);
+        metrics.record(800,802,803);
+        check(metrics.take().startsWith("n=1 "));
+        System.out.println("Tap revisions, drag state and pointer metrics passed");
         System.out.println("Switch, reconnect, edge priority, stick coalescing, overflow and isolation passed");
     }
 }

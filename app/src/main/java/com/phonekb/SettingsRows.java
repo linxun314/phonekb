@@ -112,4 +112,23 @@ enum SettingsRows {
         tv.setTextSize(12);
         return tv;
     }
+
+    static void addSettingsLabel(LinearLayout box, String text) {
+        TextView label = new TextView(box.getContext());
+        label.setText(text);
+        label.setTextSize(13);
+        label.setTextColor(Ui.TEXT_DIM);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = Ui.dpi(box.getContext(), 14);
+        lp.bottomMargin = Ui.dpi(box.getContext(), 6);
+        box.addView(label, lp);
+    }
+
+    static void addSettingsChoice(LinearLayout box, String[] options, int selected,
+                                   java.util.function.IntConsumer action) {
+        box.addView(SettingsRows.MORE.segment(box.getContext(), options, selected, action),
+                new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT));
+    }
 }

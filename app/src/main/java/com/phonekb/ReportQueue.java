@@ -1,7 +1,7 @@
 package com.phonekb;
 
 import java.util.ArrayDeque;
-import static com.phonekb.HidConstants.REPORT_GAMEPAD;
+import static com.phonekb.HidConstants.*;
 
 /** One connection. Caller serializes access. Only pure stick positions can be replaced. */
 final class ReportQueue {
@@ -15,6 +15,23 @@ final class ReportQueue {
             this.remote = remote;
         }
     }
+
+    private final int[] changes = new int[REPORT_GAMEPAD + 1];
+    private final boolean[] held = new boolean[REPORT_GAMEPAD + 1];
+    private byte mouseMask;
+
+    int revision(int id) { return changes[id]; }
+    boolean held(int id) { return held[id]; }
+    byte mouseMask() { return mouseMask; }
+
+    void button(int id, byte[] data) {
+        changes[id]++;
+        held[id] = data[0] != 0 || (id != REPORT_MOUSE && data[1] != 0);
+        if (id == REPORT_MOUSE) mouseMask = data[0];
+    }
+
+    // Do not let a delayed release from an earlier tap interrupt a later press.
+    boolean current(int id, int revision) { return changes[id] == revision; }
 
     private final ArrayDeque<Packet> edges = new ArrayDeque<>();
     private Packet stick;

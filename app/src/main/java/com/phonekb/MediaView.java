@@ -50,7 +50,7 @@ public class MediaView extends View {
 
     private final HidManager hid;
     private final Paint ink = Ui.fill(Glass.INK);
-    private final Paint pink = Ui.fill(Ui.MEDIA);
+    private final Paint selection = Ui.fill(Ui.KEY_PRESSED);
     private final Paint active = Ui.fill(Ui.ACCENT);
     private final Paint stroke = Ui.fill(Glass.INK);
     private final Paint digits;
@@ -247,7 +247,7 @@ public class MediaView extends View {
         else { drawKey(c,5); drawKey(c,6); }
         for (int i : pcMode ? PC_TOOLS : PAD_TOOLS) {
             Key key = keys[i];
-            if (pressed.containsValue(key)) c.drawCircle(key.rect.centerX(), key.rect.centerY(), 20*unit, pink);
+            if (pressed.containsValue(key)) c.drawCircle(key.rect.centerX(), key.rect.centerY(), 20*unit, selection);
             symbol(c,key.rect,key.icon,36,pressed.containsValue(key) ? active : ink);
         }
     }
