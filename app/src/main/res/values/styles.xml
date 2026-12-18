@@ -1,18 +1,34 @@
 <resources>
     <style name="PhoneKB" parent="@android:style/Theme.Material.Light.NoActionBar">
-        <item name="android:colorAccent">#5953A1</item>
-        <item name="android:colorBackground">#F3F5FF</item>
-        <item name="android:colorControlActivated">#5953A1</item>
+        <item name="android:colorAccent">#B52B18</item>
+        <item name="android:colorBackground">#E8E5DF</item>
+        <item name="android:colorControlActivated">#B52B18</item>
         <item name="android:alertDialogTheme">@style/PhoneKBDialog</item>
         <item name="android:popupMenuStyle">@style/PhoneKBMenu</item>
     </style>
     <style name="PhoneKBDialog" parent="@android:style/Theme.Material.Light.Dialog.Alert">
-        <item name="android:colorAccent">#5953A1</item>
-        <item name="android:colorBackground">#F9FAFF</item>
+        <item name="android:colorAccent">#B52B18</item>
+        <item name="android:colorBackground">#FAF9F6</item>
         <item name="android:windowBackground">@drawable/sheet</item>
-        <item name="android:textColorPrimary">#1B1C30</item>
+        <item name="android:textColorPrimary">#262421</item>
     </style>
     <style name="PhoneKBMenu" parent="@android:style/Widget.Material.Light.PopupMenu">
         <item name="android:popupBackground">@drawable/sheet</item>
+    </style>
+    <style name="Walnut" parent="PhoneKB">
+        <item name="android:colorAccent">#74442A</item>
+        <item name="android:colorBackground">#EFE4D5</item>
+        <item name="android:colorControlActivated">#74442A</item>
+        <item name="android:alertDialogTheme">@style/WalnutDialog</item>
+        <item name="android:popupMenuStyle">@style/WalnutMenu</item>
+    </style>
+    <style name="WalnutDialog" parent="PhoneKBDialog">
+        <item name="android:colorAccent">#74442A</item>
+        <item name="android:colorBackground">#FFF8EC</item>
+        <item name="android:windowBackground">@drawable/walnut_sheet</item>
+        <item name="android:textColorPrimary">#35291F</item>
+    </style>
+    <style name="WalnutMenu" parent="PhoneKBMenu">
+        <item name="android:popupBackground">@drawable/walnut_sheet</item>
     </style>
 </resources>

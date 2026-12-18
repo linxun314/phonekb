@@ -49,10 +49,10 @@ public class MediaView extends View {
     }
 
     private final HidManager hid;
-    private final Paint ink = Ui.fill(Glass.INK);
+    private final Paint ink = Ui.fill(Ui.TEXT);
     private final Paint selection = Ui.fill(Ui.KEY_PRESSED);
     private final Paint active = Ui.fill(Ui.ACCENT);
-    private final Paint stroke = Ui.fill(Glass.INK);
+    private final Paint stroke = Ui.fill(Ui.TEXT);
     private final Paint digits;
     private final RectF glyph = new RectF();
     private final Glass glass;
@@ -127,7 +127,7 @@ public class MediaView extends View {
         this.hid = hid;
         unit = getResources().getDisplayMetrics().density;
         glass = new Glass(unit);
-        digits = Ui.text(context, 19, Glass.INK);
+        digits = Ui.text(context, 19, Ui.TEXT);
         digits.setFakeBoldText(true);
         stroke.setStyle(Paint.Style.STROKE);
         stroke.setStrokeCap(Paint.Cap.ROUND);
@@ -221,6 +221,24 @@ public class MediaView extends View {
         Icons.draw(c, icon, glyph, paint);
     }
 
+    private void drawMeters(Canvas c,float x,float y,float r) {
+        for(int side=-1;side<=1;side+=2) {
+            c.save();
+            c.translate(x+side*.27f*r,y-.16f*r);
+            stroke.setColor(Ui.TEXT);
+            stroke.setStrokeWidth(unit);
+            c.drawRoundRect(-.245f*r,-.28f*r,.245f*r,.015f*r,3*unit,3*unit,stroke);
+            c.rotate(-45);
+            for(int k=0;k<=10;k++) {
+                c.drawLine(0,-.24f*r,0,-.19f*r,stroke);
+                c.rotate(9);
+            }
+            c.rotate(side*24-54);
+            c.drawLine(0,0,0,-.215f*r,stroke);
+            c.restore();
+        }
+    }
+
     @Override protected void onDraw(Canvas c) {
         super.onDraw(c);
         RectF play = barAreas[BAR_PLAY];
@@ -233,7 +251,13 @@ public class MediaView extends View {
             if (i == BAR_PLAY) glass.dial(c,x,y,r,pressedBar == i);
             else glass.disc(c,x,y,r,pressedBar == i);
             float s = r * (i == BAR_PLAY ? .43f : .62f);
-            glyph.set(x-s, y-s, x+s, y+s);
+            float cy=y;
+            if (i==BAR_PLAY && Ui.wood() && r>=54*unit) {
+                drawMeters(c,x,y,r);
+                cy+=.23f*r;
+                s=.26f*r;
+            }
+            glyph.set(x-s, cy-s, x+s, cy+s);
             Icons.draw(c, i == BAR_PLAY ? Icons.PLAY : i == BAR_PREV ? Icons.PREV : Icons.NEXT, glyph, i == BAR_PLAY ? active : ink);
         }
         for (int i=0; i<2; i++) drawSkip(c, pillAreas[i], i);
@@ -266,7 +290,7 @@ public class MediaView extends View {
         float x = area.centerX(), y = area.centerY();
         glass.disc(c,x,y,r*1.82f,pressedPill == i);
         stroke.setStrokeWidth(r*.105f);
-        stroke.setColor(i == pressedPill ? Ui.ACCENT : Glass.INK);
+        stroke.setColor(i == pressedPill ? Ui.ACCENT : Ui.TEXT);
         c.save();
         c.translate(x,y);
         if (i == PILL_BACK) c.scale(-1,1);

@@ -124,7 +124,7 @@ final class XboxEditor {
     void draw(Canvas c,int pressed,boolean full,boolean touch) {
         pen.setStyle(Paint.Style.STROKE);
         pen.setStrokeWidth(1.4f);
-        pen.setColor(0xffff892f);
+        pen.setColor(Ui.ACCENT);
         if (editing) {
             for (int i=0;i<slots.length;i++) {
                 RectF r=slots[i];
@@ -140,7 +140,7 @@ final class XboxEditor {
         for (int i=0;i<count;i++) {
             c.save();
             c.translate(bar.left+(i+.5f)*step,bar.centerY());
-            pen.setColor(i==pressed || (editing ? i==3 : i==2 && touch) ? 0xffff892f : 0xffeef0f5);
+            pen.setColor(i==pressed || (editing ? i==3 : i==2 && touch) ? Ui.ACCENT : Ui.TEXT);
             if (editing) {
                 pen.setStyle(Paint.Style.FILL);
                 pen.setTextSize(13);

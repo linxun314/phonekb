@@ -104,8 +104,8 @@ public class MainActivity extends Activity {
         remotePill.setText(on?"● 息屏遥控":"☾ 息屏遥控");
         remotePill.setSelected(on);
         remotePill.setContentDescription("息屏遥控"+(on?"已开启":"已关闭")+"，长按设置");
-        remotePill.setTextColor(on?0xff483982:Glass.INK);
-        remotePill.setBackground(Ui.roundedStroke(this,on?0xffd6d0ff:0x77ffffff,0xeeffffff,1,24));
+        remotePill.setTextColor(on?Ui.ACCENT:Ui.TEXT);
+        remotePill.setBackground(Ui.roundedStroke(this,on?Ui.KEY_PRESSED:0x77ffffff,0xeeffffff,1,24));
     }
 
     private boolean remotePermissionGranted() {
@@ -275,6 +275,8 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
+        Ui.applyFinish(Finish.from(getSharedPreferences("phonekb", MODE_PRIVATE).getString("finish", null)));
+        setTheme(getResources().getIdentifier(Ui.wood() ? "Walnut" : "PhoneKB", "style", getPackageName()));
         super.onCreate(savedInstanceState);
         // Adaptive UI: read the debug simulation extras before anything calls Ui.dp().
         Intent launchIntent = getIntent();
@@ -428,7 +430,7 @@ public class MainActivity extends Activity {
         }
 
         footer = new TextView(this);
-        footer.setText("PhoneKB v2.0.0-beta.3 · 蓝牙 HID · 平板 / 电脑 · 键盘 / 触控板 / 媒体 / 手柄 / 双手");
+        footer.setText("PhoneKB v2.0.0-beta.4 · 蓝牙 HID · 平板 / 电脑 · 键盘 / 触控板 / 媒体 / 手柄 / 双手");
         footer.setTextColor(Ui.TEXT_DIM);
         footer.setTextSize(11);
         footer.setGravity(Gravity.CENTER);
@@ -505,7 +507,7 @@ public class MainActivity extends Activity {
         bar.setPadding(dp(12), 0, dp(3), 0);
         chrome.addView(bar, new LinearLayout.LayoutParams(-1, landscape ? hit : Math.max(hit, dp(60))));
         statusDot = new TextView(this) {
-            final android.graphics.Paint stroke = Ui.fill(Glass.INK);
+            final android.graphics.Paint stroke = Ui.fill(Ui.TEXT);
             final android.graphics.Path mark = new android.graphics.Path();
             @Override protected void onDraw(android.graphics.Canvas c) {
                 c.save();
@@ -534,7 +536,7 @@ public class MainActivity extends Activity {
         statusDot.setContentDescription("蓝牙设备管理");
         statusTitle.setOnLongClickListener(v -> { showDeviceSheet(); return true; });
         bar.addView(statusTitle, new LinearLayout.LayoutParams(0, -1, 1.5f));
-        remotePill=plainText("",13,Glass.INK);
+        remotePill=plainText("",13,Ui.TEXT);
         remotePill.setGravity(Gravity.CENTER);
         remotePill.setSingleLine();
         Ui.autoSize(remotePill,13,10);
@@ -564,7 +566,7 @@ public class MainActivity extends Activity {
         PowerButtonView power = new PowerButtonView(this);
         power.setListener(() -> hid.tapConsumer(HidConstants.CONSUMER_POWER));
         bar.addView(power, hit, hit);
-        more = plainText("⋯", 24, Glass.INK);
+        more = plainText("⋯", 24, Ui.TEXT);
         more.setSingleLine();
         more.setContentDescription("更多");
         more.setOnClickListener(this::showActions);
@@ -575,7 +577,7 @@ public class MainActivity extends Activity {
     private void showActions(View anchor) {
         PopupMenu menu = new PopupMenu(this, anchor);
         String[] items = {hid.isConnected() ? "配对新设备" : "开始配对",
-                pcMode ? "切换到平板模式" : "切换到电脑模式", "重新连接", "更多设置",
+                pcMode ? "切换到平板模式" : "切换到电脑模式", "重新连接", "设置",
                 "使用说明", "问题反馈", "版本与更新"};
         for (int i = 0; i < items.length; i++) menu.getMenu().add(0, i+1, i, items[i]);
         if (hid.isConnected()) menu.getMenu().findItem(3).setVisible(false);
@@ -825,7 +827,7 @@ public class MainActivity extends Activity {
         heading.setGravity(Gravity.CENTER_VERTICAL);
         heading.setPadding(dp(16),0,dp(10),0);
         boolean track = page == touchDock;
-        TextView title = plainText(track ? "触控板" : "媒体", 26, Glass.INK);
+        TextView title = plainText(track ? "触控板" : "媒体", 26, Ui.TEXT);
         title.setTypeface(null, android.graphics.Typeface.BOLD);
         heading.addView(title);
         page.handle.setContentDescription("拖动调整高度，双击复位");
@@ -833,7 +835,7 @@ public class MainActivity extends Activity {
         if (track) {
             padOptions = plainText( PointerSettings.speedLabel(this), 16, Ui.TEXT_DIM);
             android.graphics.drawable.Drawable controls = new android.graphics.drawable.Drawable() {
-                private final android.graphics.Paint pen = Ui.fill(0xff65677a);
+                private final android.graphics.Paint pen = Ui.fill(Ui.TEXT_DIM);
                 private final android.graphics.RectF area = new android.graphics.RectF();
                 @Override public void draw(android.graphics.Canvas c) {
                     area.set(getBounds());
@@ -1208,7 +1210,7 @@ public class MainActivity extends Activity {
             boolean selected = !oneHandMode && i == currentTab;
             tab.setTextColor(selected ? Ui.TEXT : Ui.TEXT_DIM);
             tab.setSelected(selected);
-            int accent = i == TAB_KEYBOARD ? Ui.KEYBOARD : 0xffd9d4ff;
+            int accent = Ui.KEY_PRESSED;
             tab.setBackground(selected ? Ui.rounded(this, accent, 16) : null);
             tab.setVisibility(oneHandMode ? View.GONE : View.VISIBLE);
         }
@@ -1216,11 +1218,11 @@ public class MainActivity extends Activity {
         boolean typing = currentTab == TAB_KEYBOARD;
         if (modePanel != null) modePanel.select(currentTab, gamepadFullscreen || typing);
         if (!landscape) statusTitle.setTextSize(typing ? 15 : 18);
-        if (currentTab == TAB_GAMEPAD && gamepadFullscreen && gamepadView.getLayoutMode() == GamepadView.LAYOUT_XBOX) root.setBackgroundColor(0xff141518);
+        if (currentTab == TAB_GAMEPAD && gamepadFullscreen && gamepadView.getLayoutMode() == GamepadView.LAYOUT_XBOX) root.setBackgroundColor(Ui.BG);
         else if (currentTab == TAB_GAMEPAD) root.setBackgroundColor(Ui.BG);
         else root.setBackground(Glass.background());
-        getWindow().setStatusBarColor(currentTab == TAB_GAMEPAD ? Ui.BG : 0xfff7f9ff);
-        getWindow().setNavigationBarColor(currentTab == TAB_GAMEPAD ? Ui.BG : 0xffe6efff);
+        getWindow().setStatusBarColor(Ui.BG);
+        getWindow().setNavigationBarColor(Ui.BG);
         if (padOptions != null) padOptions.setText(PointerSettings.speedLabel(this));
         refreshSwapPill();
         // Immersive gamepad hides the whole bar; keep it hidden after an orientation rebuild too.
@@ -1351,7 +1353,7 @@ public class MainActivity extends Activity {
                         + "\n\n双手\n点顶栏互换触控区与按键区。竖屏键盘、触控板、媒体页都能拖动短横条调整比例，双击恢复默认。"
                         + "\n\n连接异常\n先检查蓝牙权限和连接目标。点错误状态重试，确认没有其他蓝牙键盘应用占用 HID。仍无响应时可在对方设备上忘记手机再配对。")
                 .setPositiveButton("知道了", null)
-                .setNeutralButton("更多设置", (dialog, which) -> showMoreSettingsDialog())
+                .setNeutralButton("设置", (dialog, which) -> showMoreSettingsDialog())
                 .show();
     }
 
@@ -1376,6 +1378,9 @@ public class MainActivity extends Activity {
         int side = Ui.dpi(this, 18);
         box.setPadding(side, Ui.dpi(this, 6), side, 0);
 
+        TextView appearance = plainText("外观与反馈    ·    " + Ui.finish.title + "    ›",16,Ui.ACCENT);
+        appearance.setBackground(Ui.rounded(this,Ui.SURFACE_2,12));
+        box.addView(appearance,new LinearLayout.LayoutParams(-1,dp(56)));
         SettingsRows.addSettingsLabel(box, "设备类型（键盘发到哪台设备）");
         SettingsRows.addSettingsChoice(box, new String[]{"平板（Android）", "电脑（Windows）"},
                 pcMode ? 1 : 0,
@@ -1464,16 +1469,38 @@ public class MainActivity extends Activity {
 
         android.widget.ScrollView scroll = new android.widget.ScrollView(this);
         scroll.addView(box);
-        new AlertDialog.Builder(this)
-                .setTitle("更多设置")
+        AlertDialog settings = new AlertDialog.Builder(this)
+                .setTitle("设置")
                 .setView(scroll)
                 .setPositiveButton("关闭", null)
                 .show();
+        appearance.setOnClickListener(v -> {
+            settings.dismiss();
+            showAppearance();
+        });
+    }
+
+    private void showAppearance() {
+        AppearanceDialog.show(this, next -> {
+            if (Ui.finish == next) return;
+            prefs.edit().putString("finish", next.id).apply();
+            Ui.applyFinish(next);
+            getTheme().applyStyle(getResources().getIdentifier(Ui.wood() ? "Walnut" : "PhoneKB", "style", getPackageName()), true);
+            int savedOverlay = overlay;
+            boolean full = gamepadView != null && gamepadView.isFullscreen();
+            setContentView(buildUi());
+            if (full && currentTab == TAB_GAMEPAD) gamepadView.setFullscreen(true);
+            applyStatus();
+            applyModeVisibility();
+            setOverlay(savedOverlay);
+            refreshChrome();
+            root.post(this::applyImmersive);
+        });
     }
 
     /** Gesture switches (v0.39.0): every switch that changes what the touch surface recognises. */
     private void showPadOptions() {
-        String[] actions = {"灵敏度与滚轮", "触控板手势", "数字键盘", "浮层键盘", "发送菜单键", "更多设置", "滚动条位置与大小"};
+        String[] actions = {"灵敏度与滚轮", "触控板手势", "数字键盘", "浮层键盘", "发送菜单键", "设置", "滚动条位置与大小"};
         new AlertDialog.Builder(this).setTitle("触控板").setItems(actions,(dialog, i) -> {
             switch (i) {
                 case 0: touchpadView.showSensitivityDialog(); break;
@@ -1727,8 +1754,8 @@ public class MainActivity extends Activity {
         box.setGravity(Gravity.CENTER);
         box.setPadding(dp(24),dp(28),dp(24),dp(20));
         scroll.addView(box);
-        box.addView(plainText("➤  PhoneKB 2.0",24,Ui.ACCENT));
-        TextView title = plainText("连接设备",34,Glass.INK);
+        box.addView(plainText("PhoneKB",24,Ui.ACCENT));
+        TextView title = plainText("连接设备",34,Ui.TEXT);
         title.setPadding(0,dp(32),0,dp(8));
         box.addView(title);
         box.addView(plainText("打开蓝牙，对方无需安装应用",15,Ui.TEXT_DIM));
@@ -1739,7 +1766,7 @@ public class MainActivity extends Activity {
         TextView pair = plainText("开始配对",19,0xffffffff);
         android.graphics.drawable.GradientDrawable face = new android.graphics.drawable.GradientDrawable(
                 android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[]{0xff9989ff,0xff5841c9});
+                new int[]{Ui.wood()?0xff986442:0xffd7452c,Ui.ACCENT});
         face.setCornerRadius(dp(28));
         pair.setBackground(face);
         pair.setOnClickListener(v -> {
@@ -2016,6 +2043,7 @@ public class MainActivity extends Activity {
         if (intent.getIntExtra("stripdlg",0)==1) {
             callbacks.postDelayed(() -> touchpadView.showStripSettings(),900);
         }
+        if (intent.getIntExtra("appearance",0)==1) callbacks.postDelayed(this::showAppearance,900);
         if (intent.getIntExtra("pgdlg", 0) == 1) {
             callbacks.postDelayed(this::showGestureDialog, 1600);
         }

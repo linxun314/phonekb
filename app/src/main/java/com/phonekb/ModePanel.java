@@ -44,7 +44,7 @@ final class ModePanel extends LinearLayout {
 
     private static final class Tab extends View {
         private final int icon;
-        private final Paint pen = Ui.fill(Glass.INK);
+        private final Paint pen = Ui.fill(Ui.TEXT);
         private final RectF box = new RectF();
         private final float unit;
 
@@ -56,7 +56,7 @@ final class ModePanel extends LinearLayout {
             unit = getResources().getDisplayMetrics().density;
             icon = Icons.KEYS + index;
             this.name = name;
-            text = Ui.text(context,12,Glass.INK);
+            text = Ui.text(context,12,Ui.TEXT);
             setContentDescription(name);
         }
 

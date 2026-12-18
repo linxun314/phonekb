@@ -34,26 +34,29 @@ import android.widget.TextView;
 public final class Ui {
     private Ui() {}
 
-    public static final int BG = 0xFFF3F5FF;
-    public static final int SURFACE = 0xFFF9FAFF;
-    public static final int SURFACE_2 = 0xFFE9EBFC;
-    public static final int KEY = 0xFFFFFFFF;
-    public static final int KEY_PRESSED = 0xFFCEC9FF;
-    public static final int ACCENT = 0xFF5C48CE;
-    public static final int TEXT = 0xFF1B1C30;
-    public static final int TEXT_DIM = 0xFF595B78;
+    static Finish finish;
+    public static int BG, SURFACE, SURFACE_2, KEY, KEY_PRESSED, ACCENT, TEXT, TEXT_DIM;
+    public static int KEYBOARD, TRACKPAD, MEDIA, GAMEPAD, TWO_HAND;
+    static { applyFinish(Finish.STONE); }
+
+    static void applyFinish(Finish f) {
+        finish=f;
+        BG=f.base;
+        SURFACE=KEY=f.surface;
+        SURFACE_2=f.edge;
+        KEY_PRESSED=f.selected;
+        ACCENT=f.accent;
+        TEXT=f.ink;
+        TEXT_DIM=f.muted;
+        KEYBOARD=TRACKPAD=MEDIA=GAMEPAD=TWO_HAND=f.base;
+    }
+
+    static boolean wood() { return finish == Finish.WOOD; }
     public static final int OK = 0xFF409639;
     public static final int WARN = 0xFF9E5918;
     public static final int ERR = 0xFFB02F48;
 
-    // Mode order follows MainActivity.TAB_NAMES. One palette for the rail and its canvas.
-    public static final int KEYBOARD = 0xFFE9EAFC;
-    public static final int TRACKPAD = 0xFFE7EAFE;
-    public static final int MEDIA = 0xFFECE9FF;
-    public static final int GAMEPAD = 0xFFDCD4F6;
-    public static final int TWO_HAND = 0xFFE6EBFA;
-    private static final int[] MODES = {KEYBOARD, TRACKPAD, MEDIA, GAMEPAD, TWO_HAND};
-    public static int modeColor(int index) { return MODES[index]; }
+    public static int modeColor(int index) { return BG; }
 
     /** Smallest screen width of the reference device (Redmi K40: 393dp). */
     private static final float BASE_WIDTH_DP = 393f;

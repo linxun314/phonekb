@@ -54,7 +54,7 @@ final class StripOptions {
 
     private SeekBar slider(LinearLayout box,String name,int value,int min,int max,String suffix) {
         TextView label = new TextView(context);
-        label.setTextColor(Glass.INK);
+        label.setTextColor(Ui.TEXT);
         box.addView(label);
         SeekBar bar = new SeekBar(context);
         bar.setMin(min); bar.setMax(max);

@@ -263,6 +263,8 @@ public final class GamepadView extends View {
     private final XboxLayout xbox = new XboxLayout();
     private final Paint satin = new Paint(Paint.ANTI_ALIAS_FLAG);
     private android.graphics.Shader finish, backdrop, grip;
+    private final android.graphics.Shader trim = Materials.texture(Ui.finish,true);
+    private final android.graphics.Shader ceramic = new android.graphics.LinearGradient(0,-1,0,1,Ui.SURFACE,Ui.SURFACE_2,android.graphics.Shader.TileMode.CLAMP);
     private final Btn[] arms = {cUp,cDown,cLeft,cRight};
     /** v0.43.0：手柄页全屏（沉浸式，点空白 / 点角标退出）。 */
     private boolean fullscreen;
@@ -1040,7 +1042,7 @@ public final class GamepadView extends View {
         g.arrange(w,h,padScale,btnScale);
         if (bodyRect.width() != width || bodyRect.height() != height || finish == null) {
             bodyRect.set(0,0,width,height);
-            backdrop = new android.graphics.LinearGradient(0,0,0,height,0xff292a30,0xff0b0c10,android.graphics.Shader.TileMode.CLAMP);
+            backdrop = Materials.texture(Ui.finish,false);
             finish = new android.graphics.LinearGradient(0,-1,0,1,0xff414349,0xff191a1f,android.graphics.Shader.TileMode.CLAMP);
             grip = new android.graphics.RadialGradient(0,-.22f,1.25f,0xff131519,0xff44464b,android.graphics.Shader.TileMode.CLAMP);
         }
@@ -1103,7 +1105,7 @@ public final class GamepadView extends View {
         c.drawCircle(0,0,.986f,satin);
         satin.setStrokeWidth(.022f);
         for (int i=0; i<8; i++) {
-            satin.setColor(i%2==0 ? 0xffffae38 : 0xff84858d);
+            satin.setColor(i%2==0 ? Ui.ACCENT : 0xff84858d);
             c.drawLine(0,-.96f,0,i%2==0 ? -.86f : -.91f,satin);
             c.rotate(45);
         }
@@ -1149,17 +1151,16 @@ public final class GamepadView extends View {
         c.scale(hw,hh);
         satin.setColor(0xff08090b);
         c.drawRoundRect(-1,-.99f,1,1.07f,rad,rad,satin);
-        satin.setColor(btn.pressed ? 0xffff9a50 : 0xff909197);
+        satin.setColor(btn.pressed ? Ui.ACCENT : 0xff909197);
         c.drawRoundRect(-.98f,-.96f,.98f,.96f,rad,rad,satin);
         satin.setColor(0xff131519);
-        if (!btn.pressed) satin.setShader(finish);
+        if (!btn.pressed) satin.setShader(face && !Ui.wood() ? finish : ceramic);
         c.drawRoundRect(-.96f,-.91f,.96f,.96f,rad,rad,satin);
         satin.setShader(null);
         c.restore();
         satin.setTextAlign(Paint.Align.CENTER);
         satin.setFakeBoldText(face);
-        satin.setColor(!face ? 0xfff0f1f6 : btn == x ? 0xff50b5ff : btn == y ? 0xffffcd44
-                : btn == a ? 0xff73d779 : 0xffff595a);
+        satin.setColor((face && !Ui.wood()) || btn.pressed ? 0xfffaf9f7 : Ui.TEXT);
         satin.setTextSize(face ? hh*.92f : Math.min(hh*.74f,hw*3f/btn.label.length()));
         Ui.textCenter(c,btn.label,box.centerX(),box.centerY() + (btn.pressed ? hh*.065f : 0),satin);
     }
@@ -1167,6 +1168,12 @@ public final class GamepadView extends View {
     private void drawXbox(Canvas c, boolean connected) {
         satin.setShader(backdrop);
         c.drawRect(bodyRect,satin);
+        if (Ui.wood()) {
+            satin.setShader(trim);
+            float w=bodyRect.width(), h=bodyRect.height(), r=.09f*w;
+            c.drawRoundRect(-r,h*.22f,r,h*1.3f,r,r,satin);
+            c.drawRoundRect(w-r,h*.22f,w+r,h*1.3f,r,r,satin);
+        }
         satin.setShader(null);
         for (Btn btn : all) if (!btn.rect.isEmpty() && btn.kind != KIND_CROSS) xboxKey(c,btn);
         xboxStick(c,stickLRect,lx,ly);

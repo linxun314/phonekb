@@ -64,7 +64,7 @@ public class ControlPadView extends View {
     }
     private boolean portraitPage;
     private final Glass glass;
-    private final Paint frost = Ui.fill(Glass.INK);
+    private final Paint frost = Ui.fill(Ui.TEXT);
     private final RectF surface = new RectF();
     private float[] dots = new float[0];
 
@@ -275,7 +275,7 @@ public class ControlPadView extends View {
         super.onDraw(c);
         if (portraitPage) glass.panel(c, surface, 30 * unit, false);
         if ((portraitPage || padOnly) && dots.length > 0) {
-            frost.setColor(0x35495799);
+            frost.setColor(0x48493d30);
             frost.setStrokeWidth(1.2f * unit);
             frost.setStrokeCap(Paint.Cap.ROUND);
             c.drawPoints(dots, frost);
@@ -312,10 +312,10 @@ public class ControlPadView extends View {
             trail.moveTo(-8,-16); trail.lineTo(12,1); trail.lineTo(4,2);
             trail.lineTo(9,12); trail.lineTo(4,15); trail.lineTo(-2,4);
             trail.lineTo(-8,10); trail.close();
-            frost.setColor(0x408582c8);
+            frost.setColor(0x40594633);
             c.drawPath(trail,frost);
             c.translate(0,-2);
-            frost.setColor(0xffffffff);
+            frost.setColor(Ui.ACCENT);
             c.drawPath(trail,frost);
             c.restore();
         }
@@ -500,7 +500,7 @@ public class ControlPadView extends View {
         float y = grab && !movingRail ? Math.max(top + half, Math.min(bottom - half, stripTouchY)) : stripRect.centerY();
         float r = Math.min(stripRect.width()/2, (options.width/2f + (grab ? 2 : 0))*unit);
         if (r <= 0 || half <= 0) return;
-        frost.setColor(0x248583bf);
+        frost.setColor(0x24634d30);
         c.drawRoundRect(x-r,top,x+r,bottom,r,r,frost);
         stripThumbRect.set(x - r, y - half, x + r, y + half);
         glass.thumb(c,stripThumbRect,grab);

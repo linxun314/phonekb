@@ -18,7 +18,7 @@ public class PowerButtonView extends View {
 
     private static final long HOLD_MS = 600;
 
-    private final Paint ring = Ui.fill(0xff9985ed);
+    private final Paint ring = Ui.fill(Ui.ACCENT);
     private final Paint iconPaint = Ui.fill(Ui.TEXT);
     private final Paint iconDimPaint = Ui.fill(Ui.TEXT_DIM);
     private final RectF rect = new RectF();
